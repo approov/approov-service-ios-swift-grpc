@@ -29,13 +29,17 @@ final class Signing370Tests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func initializeService() throws {
+    /// Initializes with the given hosts as protected Approov API domains, spelled as given.
+    private func initializeService(protectedHosts: [String]? = nil) throws {
+        let hosts = protectedHosts ?? [targetHost]
+        let domains = hosts.map { "\"\($0)\"" }.joined(separator: ", ")
+        let pins = hosts.map { "\"\($0)\": []" }.joined(separator: ", ")
         let caseName = "signing-\(UUID().uuidString.lowercased())"
         MiniSDKAttesterProxyController.reset()
         // a first initialization, so the SDK reads the pins of this scenario
         MiniSDKAttesterProxyController.resetSdkForTesting()
         MiniSDKAttesterProxyController.loadScenarioJSON("""
-            { "activeCase": "\(caseName)", "cases": { "\(caseName)": { "protectedDomains": ["\(targetHost)"], "pins": { "public-key-sha256": { "\(targetHost)": [] } } } } }
+            { "activeCase": "\(caseName)", "cases": { "\(caseName)": { "protectedDomains": [\(domains)], "pins": { "public-key-sha256": { \(pins) } } } } }
             """)
         ApproovService.resetForTesting()
         ApproovService.setLoggingLevel(.off)
@@ -227,6 +231,22 @@ final class Signing370Tests: XCTestCase {
             .putHostFactory(hostName: "https://" + targetHost.uppercased() + ":443", factory: accountOnly)
         let other = decide(targetURLString, mutator: schemeAndPort)
         XCTAssertTrue(try XCTUnwrap(other.request.headers.first(name: "Signature")).hasPrefix("account=:"))
+    }
+
+    // A request host in mixed case finds the host factory with a lowercase key. The test SDK
+    // matches protected domains with case, so the scenario lists the host in the same spelling.
+    func testMixedCaseRequestHostFindsTheHostFactory() throws {
+        let mixedCaseHost = "GRPC.Example.COM"
+        try initializeService(protectedHosts: [mixedCaseHost])
+        let accountOnly = ApproovDefaultMessageSigning.generateDefaultSignatureParametersFactory().setUseAccountMessageSigning()
+        let signing = ApproovDefaultMessageSigning()
+            .setDefaultFactory(ApproovDefaultMessageSigning.generateDefaultSignatureParametersFactory())
+            .putHostFactory(hostName: targetHost, factory: accountOnly)
+        for hostname in [mixedCaseHost, "https://\(mixedCaseHost)"] {
+            let response = decide(hostname, mutator: signing)
+            XCTAssertNotNil(response.request.headers.first(name: "Approov-Token"), "\(hostname): the SDK protects this spelling")
+            XCTAssertTrue(try XCTUnwrap(response.request.headers.first(name: "Signature"), hostname).hasPrefix("account=:"), hostname)
+        }
     }
 
     // MARK: - Signer under the decisions of another mutator
