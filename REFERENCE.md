@@ -8,8 +8,8 @@ import ApproovGRPC
 
 Most methods either throw an `ApproovError` or return the expected result. The error cases to be aware of are:
 
-- `networkingError`: A temporary networking issue; offer a retry.
-- `rejectionError`: Attestation rejected; includes ARC and rejection reasons if enabled.
+- `networkingError`: A temporary networking issue. Offer a retry.
+- `rejectionError`: Attestation rejected. Includes ARC and rejection reasons if enabled.
 - `permanentError` / `configurationError` / `initializationFailure` / `runtimeError`: Non-retryable in normal flows.
 
 ---
@@ -17,36 +17,36 @@ Most methods either throw an `ApproovError` or return the expected result. The e
 ## ApproovService
 
 ### initialize(config:comment:)
-Initializes the SDK with the config obtained using `approov sdk -getConfigString` or in the original onboarding email. In the vast majority of integrations, `initialize` should be called **once** during app startup.
+Initializes the SDK with your Approov account ID, from `approov sdk -getConfigString` or your onboarding email. Call `initialize` **once**, when your app starts.
 
 ```swift
 try ApproovService.initialize(config: "<config-string>")
 ```
 
-An optional `comment` parameter is forwarded directly to the native SDK. The `comment` should be `nil` unless you are performing an explicit SDK reinitialization (e.g. `"options:no-install-key"` or `"reinit"`).
+An optional `comment` parameter is forwarded unchanged to the native SDK. Keep it `nil` unless you pass SDK options, such as `"options:no-install-key"`.
 
 ```swift
 try ApproovService.initialize(config: "<config-string>", comment: "options:no-install-key")
 ```
 
-If an attempt is made to initialize with a **different** non-empty config, an `ApproovError.initializationFailure` is raised. Passing an empty config string bypasses Approov SDK initialization, operating in bypass mode. Each successful `initialize(...)` resets the active service mutator to the default.
+If an attempt is made to initialize with a **different** non-empty config, an `ApproovError.initializationFailure` is raised. Passing an empty config string bypasses Approov SDK initialization, operating in bypass mode. Each successful `initialize(...)` resets the configuration and the service mutator to the defaults. It does not change the logging level.
 
 ### isInitialized()
-Returns whether the service layer has been initialized. Returns `true` even for empty-config bypass mode.
+Returns `true` once an `initialize` succeeded. Returns `true` even for empty-config bypass mode.
 
 ```swift
 if ApproovService.isInitialized() { /* ... */ }
 ```
 
 ### isApproovEnabled()
-Returns whether Approov protection is enabled — i.e. the layer was initialized with a valid, non-empty config. Returns `false` in bypass mode or when not initialized.
+Returns whether Approov protection is enabled - i.e. the layer was initialized with a valid, non-empty config. Returns `false` in bypass mode or when not initialized.
 
 ```swift
 if ApproovService.isApproovEnabled() { /* ... */ }
 ```
 
-### proceedOnNetworkFail
-**Deprecated and no longer has any effect.** Network-failure handling is now decided by the active `ApproovServiceMutator`. To allow requests to proceed when a token cannot be fetched, install a custom mutator or enable `setUseApproovStatusIfNoToken(shouldUse:)`.
+### isApproovServiceEnabled() / isApproovProtectionEnabled()
+`isApproovServiceEnabled()` is `true` once any `initialize` succeeded, bypass mode included. `isApproovProtectionEnabled()` is `true` only while Approov protection is active, the same as `isApproovEnabled()`.
 
 ### bindHeader
 Sets a binding header that must be present on all requests using the Approov service. A hash of the header value is supplied to Approov so the issued token is bound to the value.
@@ -58,49 +58,46 @@ let header = ApproovService.bindHeader
 
 > **Important:** Automatic token binding (via `bindHeader`) and manual token binding (via `setDataHashInToken`) must **not** be mixed. Use one mechanism or the other.
 
-### approovTokenHeaderAndPrefix
-Sets the header that the Approov token is added on, as well as an optional prefix String (such as "Bearer "). By default the token is provided on "Approov-Token" with no prefix.
+### setTokenHeader(header:prefix:) / getTokenHeader() / getTokenPrefix()
+Sets the header that carries the Approov token, and an optional prefix such as `"Bearer "`. By default the token is on `Approov-Token` with no prefix. `approovTokenHeaderAndPrefix` is deprecated.
 
 ```swift
-ApproovService.approovTokenHeaderAndPrefix = (
-    approovTokenHeader: "Approov-Token",
-    approovTokenPrefix: ""
-)
+ApproovService.setTokenHeader(header: "Authorization", prefix: "Bearer ")
 ```
 
-### setApproovTraceIDHeader(header:) / getApproovTraceIDHeader()
-Sets the header name used to carry the optional Approov trace ID (default `Approov-TraceID`). Pass `nil` to disable emitting the trace-ID header.
+### setTraceIDHeader(header:) / getTraceIDHeader()
+Sets the header that carries the Approov trace ID (default `Approov-TraceID`). Pass `nil` to turn it off. `setApproovTraceIDHeader(header:)` and `getApproovTraceIDHeader()` are deprecated.
 
 ```swift
-ApproovService.setApproovTraceIDHeader(header: "Approov-TraceID")
+ApproovService.setTraceIDHeader(header: nil)
 ```
 
 ### setUseApproovStatusIfNoToken(shouldUse:) / getUseApproovStatusIfNoToken()
-When enabled, and a request is allowed to proceed without a real token, the Approov fetch status string (e.g. `NO_NETWORK`) is injected into the token header instead, giving the backend visibility into the failure reason.
+When enabled, a call that proceeds without a token carries the status name, such as `NO_NETWORK`, in the token header. Network failures then proceed instead of failing the call.
 
 ```swift
 ApproovService.setUseApproovStatusIfNoToken(shouldUse: true)
 ```
 
 ### setServiceMutator(_:) / getServiceMutator()
-Installs the active `ApproovServiceMutator` used to override the default request-processing decisions (see [ApproovServiceMutator](#approovservicemutator)). Pass `nil` to restore the default mutator. The mutator is also reset to the default by `initialize(...)`.
+Installs the `ApproovServiceMutator` that makes the decisions (see [ApproovServiceMutator](#approovservicemutator)). Pass `nil` to restore `.DEFAULT`, which is `.CLOSE_FAILURE`. `initialize(...)` also restores it.
 
 ```swift
-ApproovService.setServiceMutator(myMutator)   // or nil to reset
+ApproovService.setServiceMutator(.ALWAYS_PROCEED)   // or nil to reset
 ```
 
 ### addExclusionURLRegex(urlRegex:) / removeExclusionURLRegex(urlRegex:)
-Registers (or removes) a regular expression; requests whose target (matched against `https://<hostname><path>`) matches an exclusion regex are forwarded **without** Approov mutation. Note that gRPC pinning still applies to excluded hosts.
+Adds or removes a regular expression. The interceptor matches it against `https://<hostname><path>` and sends a matching call **without** Approov changes. Note that gRPC pinning still applies to excluded hosts.
 
 ```swift
 ApproovService.addExclusionURLRegex(urlRegex: ".*/health/.*")
 ```
 
-### loggingLevel
-Controls the verbosity of the service layer's `os_log` output (`.off`, `.error`, `.warning`, `.info`, `.debug`).
+### setLoggingLevel(_:)
+Sets the logging level: `.off`, `.error`, `.warning`, `.info` (the default) or `.debug`. `.off` silences the package. `initialize` does not change it. The `loggingLevel` property is deprecated.
 
 ```swift
-ApproovService.loggingLevel = .debug
+ApproovService.setLoggingLevel(.debug)
 ```
 
 ### setDevKey(devKey:)
@@ -110,15 +107,8 @@ Sets a development key indicating that the app is a development version.
 ApproovService.setDevKey(devKey: "<dev-key>")
 ```
 
-### prefetch()
-*Obsolete.* This method is obsolete and no longer has any effect (it only logs a message to the console). The platform SDK manages prefetching automatically.
-
-```swift
-ApproovService.prefetch()
-```
-
 ### updateRequestHeaders(headers:hostname:path:)
-Updates a set of `HPACKHeaders` with Approov protection (token header, optional trace-ID header), secure string substitutions, and any mutator-driven processing (including message signing). This is a synchronous blocking method and must not be called from the UI thread. The optional `path` is the RPC path (e.g. `"/package.Service/Method"`); `ApproovClientInterceptor` supplies it automatically from `context.path` so that message signing can include the `@path` / `@target-uri` components.
+Updates a set of `HPACKHeaders` with Approov protection (token header, optional trace-ID header), secure string substitutions, and any mutator-driven processing (including message signing). This is a synchronous blocking method and must not be called from the UI thread. The optional `path` is the RPC path (e.g. `"/package.Service/Method"`). `ApproovClientInterceptor` supplies it automatically from `context.path` so that message signing can include the `@path` / `@target-uri` components.
 
 ```swift
 let updatedHeaders = try ApproovService.updateRequestHeaders(headers: headers, hostname: "api.example.com")
@@ -139,14 +129,14 @@ ApproovService.removeSubstitutionHeader(header: "Api-Key")
 ```
 
 ### getDeviceID()
-Gets the device ID used by Approov.
+Returns the device ID that Approov uses.
 
 ```swift
 let deviceId = try ApproovService.getDeviceID()
 ```
 
 ### setDataHashInToken(data:)
-Directly sets the data hash for subsequently fetched Approov tokens. This is the manual alternative to `bindHeader`; the two must not be mixed.
+Sets the data hash for the next Approov tokens. This is the manual alternative to `bindHeader`. Do not use both.
 
 ```swift
 ApproovService.setDataHashInToken(data: "<data-to-hash>")
@@ -160,7 +150,7 @@ let token = try ApproovService.fetchToken(url: "https://example.com/api")
 ```
 
 ### getAccountMessageSignature(message:) / getInstallMessageSignature(message:)
-Returns a base64-encoded message signature, or `nil` if no signature is available (no prior fetch, the feature is not enabled, or the layer is in bypass mode). `getAccountMessageSignature` uses the account-specific HMAC-SHA256 key; `getInstallMessageSignature` uses the device install key (ECDSA P-256, ASN.1 DER). An Approov token should always be included in the signed message to prevent replay.
+Returns a base64-encoded message signature. It returns `nil` if no signature is available: no prior fetch, the feature is off, or bypass mode. `getAccountMessageSignature` uses the account-specific HMAC-SHA256 key. `getInstallMessageSignature` uses the device install key (ECDSA P-256, ASN.1 DER). An Approov token should always be included in the signed message to prevent replay.
 
 ```swift
 let accountSig = ApproovService.getAccountMessageSignature(message: "message")
@@ -196,17 +186,24 @@ try ApproovService.precheck()
 ```
 
 ### getLastARC()
-Gets the last Attestation Response Code.
+Returns the Attestation Response Code (ARC) of the most recent token, secure string or custom JWT fetch that the package made. It makes no fetch of its own. It returns `""` if there was no fetch since `initialize`, or if the last fetch had no ARC.
 
 ```swift
 let arc = ApproovService.getLastARC()
 ```
 
-### setInstallAttributes(attrs:)
-Sets installation-specific attributes in the token.
+### setInstallAttributes(_:)
+Sets the install attributes token, a signed JWT, for the next token fetches. Throws `ApproovError` if Approov protection is not active. `setInstallAttributes(attrs:)` is deprecated.
 
 ```swift
-ApproovService.setInstallAttributes(attrs: "my-attributes")
+try ApproovService.setInstallAttributes("<signed-jwt>")
+```
+
+### getServerAdjustedCurrentTimeMS()
+Returns the current time in milliseconds, adjusted to the Approov servers' clock where the SDK provides it, otherwise the device clock. Message signatures take their `created` and `expires` times from it. Throws `ApproovError` if Approov protection is not active.
+
+```swift
+let now = try ApproovService.getServerAdjustedCurrentTimeMS()
 ```
 
 ---
@@ -215,7 +212,7 @@ ApproovService.setInstallAttributes(attrs: "my-attributes")
 
 `ApproovServiceMutator` is a protocol that lets you override the default decisions made while processing a request and the direct attestation helpers. All methods have default implementations, so you only override the ones you need. Install one with `ApproovService.setServiceMutator(_:)`.
 
-The **default** behaviour is fail-closed: any non-success token-fetch status fails the request, except `NO_APPROOV_SERVICE` / `UNKNOWN_URL` / `UNPROTECTED_URL`, which proceed without a token.
+The standard mutators are `.CLOSE_FAILURE` (the default), `.ALWAYS_PROCEED` and `.DEFAULT`. A mutator of your own inherits the `.CLOSE_FAILURE` decisions for each hook it does not override. [What happens by default](ADVANCED.md#what-happens-by-default) has the decisions.
 
 ```swift
 public protocol ApproovServiceMutator {
@@ -236,7 +233,7 @@ public protocol ApproovServiceMutator {
 }
 ```
 
-Supporting types: `ApproovRequest` (`hostname`, `headers: HPACKHeaders`, optional `path`), `ApproovUpdateResponse`, `ApproovFetchDecision` (`ShouldProceed` / `ShouldRetry` / `ShouldFail` / `ShouldIgnore`), and `ApproovRequestMutations`. `ApproovServiceMutatorDefault.shared` is the default. Note that gRPC has no query-parameter substitution or request body, so those hooks are not present.
+Supporting types: `ApproovRequest` (`hostname`, `headers: HPACKHeaders`, optional `path`), `ApproovUpdateResponse`, `ApproovFetchDecision` (`ShouldProceed` / `ShouldRetry` / `ShouldFail` / `ShouldIgnore`), and `ApproovRequestMutations`. `ApproovServiceMutatorDefault.shared` is deprecated. Use `.DEFAULT`. Note that gRPC has no query-parameter substitution or request body, so those hooks are not present.
 
 ```swift
 ApproovService.setServiceMutator(MyMutator())
@@ -247,17 +244,17 @@ ApproovService.setServiceMutator(MyMutator())
 `ApproovDefaultMessageSigning` is an `ApproovServiceMutator` that adds RFC 9421 HTTP message signing to Approov-processed gRPC requests. Install it as the service mutator:
 
 ```swift
-let factory = ApproovDefaultMessageSigning.generateDefaultSignatureParametersFactory()
-let signer = ApproovDefaultMessageSigning().setDefaultFactory(factory)
-ApproovService.setServiceMutator(signer)
+ApproovService.setServiceMutator(ApproovDefaultMessageSigning.combined())
 ```
+
+`combined()` and `combined(decisions:)` return a signer that adds both the install and the account signature and makes the decisions that you pass, `.CLOSE_FAILURE` by default. `ApproovDefaultMessageSigning()` with a factory from `generateDefaultSignatureParametersFactory()` signs with the install signature only.
 
 It adds `Signature` and `Signature-Input` headers (RFC 8941 byte-sequence form, e.g. `install=:<base64>:`) over the configured components. The default factory signs `@method`, `@target-uri`, the Approov token and trace-ID headers, and the `Authorization` header when present, using install (ECDSA P-256) signing.
 
-- **No body digest:** gRPC carries no buffered body at the interceptor layer, so `Content-Digest` is never generated. (`setBodyDigestConfig` exists for API parity; a *required* digest would fail closed.)
-- **Fail-open:** if the SDK cannot provide a signature, or a returned signature cannot be base64/ASN.1-decoded, the request proceeds **unsigned** and the reason is logged at error level. The only fail-closed cases are an unsupported algorithm and a required body digest.
+- **No body digest:** gRPC carries no buffered body at the interceptor layer, so `Content-Digest` is never generated. (`setBodyDigestConfig` exists for API parity. A *required* digest fails closed.)
+- **Fail-open:** if the package cannot produce one signature, the call proceeds with the other one, or unsigned. The package logs a missing signature as a warning once per process. It logs a call sent unsigned as an error once per process, and later occurrences at debug level. The only fail-closed cases are an unsupported algorithm and a required body digest.
 
-Configuration via `SignatureParametersFactory`: `setBaseParameters`, `setUseInstallMessageSigning` / `setUseAccountMessageSigning`, `setAddCreated`, `setExpiresLifetime`, `setAddApproovTokenHeader`, `setAddApproovTraceIDHeader`, `addOptionalHeaders`. Per-host factories can be registered with `putHostFactory(hostName:factory:)`.
+Configuration via `SignatureParametersFactory`: `setBaseParameters`, `setUseInstallMessageSigning` / `setUseAccountMessageSigning` / `setUseInstallAndAccountMessageSigning`, `setAddCreated`, `setExpiresLifetime`, `setAddApproovTokenHeader`, `setAddApproovTraceIDHeader`, `addOptionalHeaders`. Per-host factories can be registered with `putHostFactory(hostName:factory:)`.
 
 Useful constants: `ALG_ES256`, `ALG_HS256`, `DIGEST_SHA256`, `DIGEST_SHA512`.
 

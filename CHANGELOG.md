@@ -4,6 +4,43 @@ All notable changes to this package will be documented in this file.
 
 The format is based on Keep a Changelog and this project adheres to Semantic Versioning.
 
+## [3.7.0] - YYYY-MM-DD
+
+Changes since 3.5.4. Entries marked **Breaking** need a source change.
+
+### Changed
+- Uses Approov iOS SDK 3.7.0, which requires iOS 12.0 or later. The minimum iOS version is now 12.0.
+- A failed token fetch only affects calls to your Approov API domains, the hosts in your pin set. Calls to other hosts are sent unchanged.
+- `NO_APPROOV_SERVICE` sends the call with an empty token header, and the trace header when the SDK gives one.
+- With `setUseApproovStatusIfNoToken(shouldUse: true)` the token header holds the status name, such as `NO_NETWORK`, and network failures proceed instead of failing.
+- A failed secure string fetch no longer fails the call. The status name replaces the key, such as `Api-Key: REJECTED`. A value that is not a secure string key (`UNKNOWN_KEY`) stays as your app wrote it. See [secure strings](ADVANCED.md#secure-strings).
+- Secure strings are substituted only after a token fetch with `SUCCESS` or `UNPROTECTED_URL`, so APIs added with `-noApproovToken` receive their secure strings.
+- Error messages name the status as the SDK does, such as `REJECTED` or `NO_NETWORK`.
+- `getLastARC()` returns the ARC of the last fetch the package made and makes no fetch of its own.
+- Every log line follows `setLoggingLevel`, and the loggable token is logged at `DEBUG` only.
+- Pins are matched to a host regardless of case and a trailing dot, against the certificate chain that trust evaluation built. A domain with no pins and no Managed Trust Roots connects on OS trust with one warning. See [pin checking](ADVANCED.md#pin-checking).
+- A message signature is made for each selected algorithm. A missing install or account signature is logged as a warning once per process, and a call sent unsigned as an error once per process. Later occurrences are logged at debug level.
+- Message signatures take their `created` and `expires` times from `getServerAdjustedCurrentTimeMS()`.
+
+### Added
+- The standard mutators `.CLOSE_FAILURE`, the default, which keeps the 3.5.x decisions, and `.ALWAYS_PROCEED`, which never aborts a call because of its token fetch. Install one with `ApproovService.setServiceMutator(.ALWAYS_PROCEED)`. See [what happens by default](ADVANCED.md#what-happens-by-default).
+- `ApproovDefaultMessageSigning.combined()` and `combined(decisions:)` give a signer that adds both the install and the account signature and makes the decisions you pass, for example `ApproovDefaultMessageSigning.combined(decisions: .ALWAYS_PROCEED)`. See [message signing](ADVANCED.md#message-signing).
+- `SignatureParametersFactory.setUseInstallAndAccountMessageSigning()` adds the account signature to the install signature.
+- The names shared by all Approov packages: `setTokenHeader(header:prefix:)`, `getTokenHeader()`, `getTokenPrefix()`, `setTraceIDHeader(header:)`, `getTraceIDHeader()`, `isApproovServiceEnabled()`, `isApproovProtectionEnabled()`, `setInstallAttributes(_:)` and `setLoggingLevel(_:)`.
+- `ApproovService.getServerAdjustedCurrentTimeMS()`, the current time adjusted to the Approov servers' clock where the Approov SDK provides it, otherwise the device clock.
+
+### Deprecated
+- `approovTokenHeaderAndPrefix`, `setApproovTraceIDHeader(header:)`, `getApproovTraceIDHeader()`, `setInstallAttributes(attrs:)` and the `loggingLevel` property. Use the shared names above.
+- `ApproovServiceMutatorDefault`. Use `.DEFAULT`, as in `ApproovService.setServiceMutator(.DEFAULT)`.
+
+### Removed
+- **Breaking:** `prefetch()` and `proceedOnNetworkFail`, which had no effect. To send calls after a network failure, use `setServiceMutator(.ALWAYS_PROCEED)`.
+
+### Fixed
+- Calls in flight at the same time with different binding header values each receive a token bound to their own value.
+- The signed target URI and authority are in lowercase and leave out an explicit default port (`:443`).
+- A TLS handshake whose trust evaluation fails now fails instead of waiting.
+
 ## [3.5.4] - 2026-06-14
 
 ### Added
@@ -15,7 +52,7 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
 
 ### Changed
 - Decoupled `approov-ios-sdk` as a direct Swift Package Manager package dependency instead of using a local binary target, removing the need for a SHA256 checksum and preventing target conflicts when using multiple Approov service layers.
-- Modified `ApproovService.initialize(config:comment:)` to accept and forward the optional `comment` parameter to the native SDK, enabling re-initialization (with `"reinit"` prefix) and initialization options.
+- Modified `ApproovService.initialize(config:comment:)` to accept and forward the optional `comment` parameter to the native SDK, for initialization options.
 - Updated `initialize` error handling to catch and ignore Swift-bridged `Foundation._GenericObjCError` exceptions from native SDK same-config re-initialization.
 - Modified `setInstallAttributes` to invoke `Approov.setInstallAttrsInToken(attrs)` on the platform SDK.
 - Request processing now routes through the active `ApproovServiceMutator` (token decision, header substitution, processed-request hook). Network-failure handling follows the default mutator and `setUseApproovStatusIfNoToken` rather than `proceedOnNetworkFail`.
