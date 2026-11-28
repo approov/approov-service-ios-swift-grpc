@@ -18,7 +18,7 @@ jobs:
       CLOUDFLARE_API_TOKEN_WORKERS_DEV: ${{ secrets.CLOUDFLARE_API_TOKEN_WORKERS_DEV }}
       CLOUDFLARE_ACCOUNT_ID_WORKERS_DEV: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_WORKERS_DEV }}
       APPROOV_USE_MINI_SDK: "1"
-      APPROOV_MINI_SDK_PATH: "../core-service-layers-testing/mini-sdk/ios"
+      APPROOV_MINI_SDK_PATH: "../core-service-layers-testing/mini-sdk-3.7.0/ios"
 
     steps:
       # 1. Checkout this repository
@@ -35,14 +35,22 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: approov/core-service-layers-testing
+          ref: spec/okhttp-release-3.7.0
           token: ${{ secrets.CORE_SERVICE_LAYERS_TESTING_PAT }}
           path: core-service-layers-testing
 
       # 3. Verify worker endpoints (with auto-redeploy)
       - name: Verify worker endpoints
         run: |
-          PROTECTED_URL="${TESTING_REPLY_URL:-https://replay.ivol.workers.dev}"
-          UNPROTECTED_URL="${TESTING_REPLY_URL_UNPROTECTED:-https://replay-unprotected.ivol.workers.dev}"
+          # The URLs must be set as GitHub organisation or repository variables.
+          if [[ -z "$TESTING_REPLY_URL" || -z "$TESTING_REPLY_URL_UNPROTECTED" ]]; then
+            echo "ERROR: TESTING_REPLY_URL and TESTING_REPLY_URL_UNPROTECTED must be"
+            echo "       set as GitHub organisation or repository variables."
+            exit 1
+          fi
+
+          PROTECTED_URL="$TESTING_REPLY_URL"
+          UNPROTECTED_URL="$TESTING_REPLY_URL_UNPROTECTED"
           
           echo "TESTING_REPLY_URL=$PROTECTED_URL"       >> "$GITHUB_ENV"
           echo "TESTING_REPLY_URL_UNPROTECTED=$UNPROTECTED_URL" >> "$GITHUB_ENV"
