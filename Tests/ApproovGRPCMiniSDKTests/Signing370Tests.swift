@@ -234,7 +234,8 @@ final class Signing370Tests: XCTestCase {
     }
 
     // A request host in mixed case finds the host factory with a lowercase key. The test SDK
-    // matches protected domains with case, so the scenario lists the host in the same spelling.
+    // matches protected domains with case and gives a token only for a URL with a scheme, so the
+    // scenario lists the host in the same spelling and the request uses https.
     func testMixedCaseRequestHostFindsTheHostFactory() throws {
         let mixedCaseHost = "GRPC.Example.COM"
         try initializeService(protectedHosts: [mixedCaseHost])
@@ -242,11 +243,9 @@ final class Signing370Tests: XCTestCase {
         let signing = ApproovDefaultMessageSigning()
             .setDefaultFactory(ApproovDefaultMessageSigning.generateDefaultSignatureParametersFactory())
             .putHostFactory(hostName: targetHost, factory: accountOnly)
-        for hostname in [mixedCaseHost, "https://\(mixedCaseHost)"] {
-            let response = decide(hostname, mutator: signing)
-            XCTAssertNotNil(response.request.headers.first(name: "Approov-Token"), "\(hostname): the SDK protects this spelling")
-            XCTAssertTrue(try XCTUnwrap(response.request.headers.first(name: "Signature"), hostname).hasPrefix("account=:"), hostname)
-        }
+        let response = decide("https://\(mixedCaseHost)", mutator: signing)
+        XCTAssertNotNil(response.request.headers.first(name: "Approov-Token"), "the SDK protects this spelling")
+        XCTAssertTrue(try XCTUnwrap(response.request.headers.first(name: "Signature")).hasPrefix("account=:"))
     }
 
     // MARK: - Signer under the decisions of another mutator
