@@ -150,7 +150,7 @@ public class ApproovService {
      * the same config with a different comment, or a different config) is forwarded directly to the
      * native Approov SDK. If the SDK rejects the call the failure is surfaced and the service-layer
      * state is left completely unchanged. If the SDK confirms success (or we are in empty-config
-     * bypass mode), the service-layer state is reset and re-applied — including resetting the custom
+     * bypass mode), the service-layer state is reset and re-applied, including resetting the custom
      * service mutator to the default. An empty config after a valid config is the only case that is
      * ignored without being forwarded.
      *

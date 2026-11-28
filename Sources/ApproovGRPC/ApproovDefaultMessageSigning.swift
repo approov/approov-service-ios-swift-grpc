@@ -697,7 +697,7 @@ public class ApproovGRPCComponentProvider: ComponentProvider {
     /// The authority (host, and port when non-default) with any scheme prefix removed.
     ///
     /// The documented integration passes a bare host - `ClientInterceptorFactory(hostname:)`, see
-    /// USAGE.md - but a defensive integrator may pass "https://host", and the exclusion matcher in
+    /// README.md - but a defensive integrator may pass "https://host", and the exclusion matcher in
     /// ApproovServiceMutator already tolerates both. These components must agree with it: signing a
     /// `@target-uri` of "https://https://host/path" would produce a signature base no backend can
     /// reconstruct, and it is exactly the shape the tests were passing.
