@@ -35,6 +35,8 @@ final class RequestPath370Tests: XCTestCase {
         let body = scenarioBody.isEmpty ? domains : "\(domains), \(scenarioBody)"
         let caseName = "request-path-\(UUID().uuidString.lowercased())"
         MiniSDKAttesterProxyController.reset()
+        // a first initialization, so the SDK reads the pins of this scenario
+        MiniSDKAttesterProxyController.resetSdkForTesting()
         MiniSDKAttesterProxyController.loadScenarioJSON("""
             { "activeCase": "\(caseName)", "cases": { "\(caseName)": { \(body) } } }
             """)

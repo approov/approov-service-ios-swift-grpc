@@ -34,6 +34,8 @@ final class Pinning370Tests: XCTestCase {
     private func initializeService(scenarioBody: String = "") throws {
         let caseName = "pinning-\(UUID().uuidString.lowercased())"
         MiniSDKAttesterProxyController.reset()
+        // a first initialization, so the SDK reads the pins of this scenario
+        MiniSDKAttesterProxyController.resetSdkForTesting()
         MiniSDKAttesterProxyController.loadScenarioJSON("""
             { "activeCase": "\(caseName)", "cases": { "\(caseName)": { \(scenarioBody) } } }
             """)

@@ -38,6 +38,8 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
 
     private func initializeService(scenarioJSON: String) throws {
         MiniSDKAttesterProxyController.reset()
+        // a first initialization, so the SDK reads the pins of this scenario
+        MiniSDKAttesterProxyController.resetSdkForTesting()
         MiniSDKAttesterProxyController.loadScenarioJSON(scenarioJSON)
         ApproovService.resetForTesting()
         try ApproovService.initialize(config: validInitialConfig, comment: nil)
