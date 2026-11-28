@@ -35,7 +35,7 @@ final class Signing370Tests: XCTestCase {
         // a first initialization, so the SDK reads the pins of this scenario
         MiniSDKAttesterProxyController.resetSdkForTesting()
         MiniSDKAttesterProxyController.loadScenarioJSON("""
-            { "activeCase": "\(caseName)", "cases": { "\(caseName)": { "protectedDomains": ["\(targetHost)"] } } }
+            { "activeCase": "\(caseName)", "cases": { "\(caseName)": { "protectedDomains": ["\(targetHost)"], "pins": { "public-key-sha256": { "\(targetHost)": [] } } } } }
             """)
         ApproovService.resetForTesting()
         ApproovService.setLoggingLevel(.off)

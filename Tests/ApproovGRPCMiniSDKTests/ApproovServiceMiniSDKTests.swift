@@ -167,6 +167,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
                 caseName: uniqueCaseName(prefix: "no-approov-service"),
                 body: """
                 "protectedDomains": ["\(targetHost)"],
+                "pins": { "public-key-sha256": { "\(targetHost)": [] } },
                 "fetchApproovToken": [
                   { "urlRegex": ".*", "status": "NO_APPROOV_SERVICE" }
                 ],

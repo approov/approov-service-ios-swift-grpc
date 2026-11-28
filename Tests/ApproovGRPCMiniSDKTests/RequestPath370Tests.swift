@@ -31,7 +31,8 @@ final class RequestPath370Tests: XCTestCase {
 
     /// Initializes with the target host as an Approov API domain, plus any other scenario fields.
     private func initializeService(scenarioBody: String = "") throws {
-        let domains = "\"protectedDomains\": [\"\(targetHost)\"]"
+        // the pins map lists the target host as an Approov API domain
+        let domains = "\"protectedDomains\": [\"\(targetHost)\"], \"pins\": { \"public-key-sha256\": { \"\(targetHost)\": [] } }"
         let body = scenarioBody.isEmpty ? domains : "\(domains), \(scenarioBody)"
         let caseName = "request-path-\(UUID().uuidString.lowercased())"
         MiniSDKAttesterProxyController.reset()
