@@ -51,10 +51,7 @@ public class ApproovClientInterceptor<Request, Reply>: ClientInterceptor<Request
                 // (GRPC Call.swift `_send(.metadata(...), promise: nil)`), so `promise?.fail` is a
                 // no-op there and the application sees only a cancelled RPC with this error - and
                 // its rejection ARC - discarded. The log is the only place the cause survives.
-                if ApproovService.loggingLevel >= .error {
-                    os_log("ApproovService: request rejected before send for %@: %@", type: .error,
-                           hostname, error.localizedDescription)
-                }
+                ApproovService.log(.error, "ApproovService: request rejected before send for \(hostname): \(error.localizedDescription)")
                 // Fail the send promise so a caller that did supply one observes the error...
                 promise?.fail(error)
                 // ...then cancel the RPC so the network request does not proceed. Pass a fresh
