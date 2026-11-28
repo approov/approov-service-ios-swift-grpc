@@ -239,6 +239,7 @@ public class ApproovService {
                 substitutionHeaders = [:]
                 exclusionURLRegexs = [:]
             }
+            ApproovDefaultMessageSigning.resetMissingSignatureLogsForTesting()
         }
     }
 

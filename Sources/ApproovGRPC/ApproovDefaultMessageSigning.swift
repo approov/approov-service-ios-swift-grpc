@@ -14,9 +14,9 @@
 // ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH
 // THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+import Approov
 import CommonCrypto
 import Foundation
-import os.log
 import RawStructuredFieldValues
 import NIOHPACK
 
@@ -62,14 +62,110 @@ public class ApproovDefaultMessageSigning: ApproovServiceMutator, CustomStringCo
     private var hostFactories: [String: SignatureParametersFactory]
 
     /**
+     * Providers that replace the SDK signatures in tests.
+     */
+    private var installMessageSignatureProviderForTesting: ((String) -> String?)?
+    private var accountMessageSignatureProviderForTesting: ((String) -> String?)?
+
+    /**
+     * The mutator that makes the decisions, or nil for the CLOSE_FAILURE decisions of `init()`.
+     */
+    private let decisions: ApproovServiceMutator?
+
+    /**
      * Initializer
      */
     public init() {
         hostFactories = [:]
+        decisions = nil
+    }
+
+    /**
+     * Creates a signer that makes the decisions of another mutator and signs the requests that
+     * mutator processed. Every decision hook is passed to the given mutator, and the request its
+     * `handleInterceptorProcessedRequest` returns is then signed, so a change it makes is covered by
+     * the signature. Apps use `combined(decisions:)`.
+     *
+     * - Parameter decisions: The mutator that makes the decisions, a standard one or your own.
+     */
+    internal init(decisions: ApproovServiceMutator) {
+        hostFactories = [:]
+        self.decisions = decisions
+    }
+
+    /**
+     * Gets a new message signing service mutator that adds both the install and the account
+     * signature to every request that carries the Approov token header, and makes the decisions of
+     * the given mutator, such as `.CLOSE_FAILURE`, `.ALWAYS_PROCEED` or your own. A signature that
+     * cannot be produced is left out and the request goes ahead with the other one, or unsigned.
+     * Install it with `ApproovService.setServiceMutator`.
+     *
+     * - Parameter decisions: The mutator whose decisions are to be made.
+     * - Returns: A new signer with the default factory set to sign with both signatures.
+     */
+    public static func combined(decisions: ApproovServiceMutator) -> ApproovDefaultMessageSigning {
+        return ApproovDefaultMessageSigning(decisions: decisions)
+            .setDefaultFactory(generateDefaultSignatureParametersFactory().setUseInstallAndAccountMessageSigning())
+    }
+
+    /**
+     * Gets a new message signing service mutator that adds both the install and the account
+     * signature to every request that carries the Approov token header, and makes the `.DEFAULT`
+     * decisions.
+     *
+     * - Returns: A new signer with the default factory set to sign with both signatures.
+     */
+    public static func combined() -> ApproovDefaultMessageSigning {
+        return combined(decisions: .DEFAULT)
+    }
+
+    /// The mutator that makes the decisions: CLOSE_FAILURE if none was given.
+    private var decider: ApproovServiceMutator {
+        return decisions ?? ApproovCloseFailureMutator.instance
     }
 
     public var description: String {
-        return "ApproovDefaultMessageSigning"
+        guard let decisions else {
+            return "ApproovDefaultMessageSigning"
+        }
+        return "ApproovDefaultMessageSigning(\(String(describing: decisions)))"
+    }
+
+    // The decision hooks. Each one is made by the decisions mutator.
+
+    public func handlePrecheckResult(_ approovResults: ApproovTokenFetchResult) throws {
+        try decider.handlePrecheckResult(approovResults)
+    }
+
+    public func handleFetchTokenResult(_ approovResults: ApproovTokenFetchResult) throws {
+        try decider.handleFetchTokenResult(approovResults)
+    }
+
+    public func handleFetchSecureStringResult(_ approovResults: ApproovTokenFetchResult,
+                                              operation: String,
+                                              key: String) throws {
+        try decider.handleFetchSecureStringResult(approovResults, operation: operation, key: key)
+    }
+
+    public func handleFetchCustomJWTResult(_ approovResults: ApproovTokenFetchResult) throws {
+        try decider.handleFetchCustomJWTResult(approovResults)
+    }
+
+    public func handleInterceptorShouldProcessRequest(_ request: ApproovRequest) throws -> Bool {
+        return try decider.handleInterceptorShouldProcessRequest(request)
+    }
+
+    public func handleInterceptorFetchTokenResult(_ approovResults: ApproovTokenFetchResult, url: String) throws -> Bool {
+        return try decider.handleInterceptorFetchTokenResult(approovResults, url: url)
+    }
+
+    public func handleInterceptorHeaderSubstitutionResult(_ approovResults: ApproovTokenFetchResult,
+                                                          header: String) throws -> Bool {
+        return try decider.handleInterceptorHeaderSubstitutionResult(approovResults, header: header)
+    }
+
+    public func handlePinningShouldProcessRequest(hostname: String) -> Bool {
+        return decider.handlePinningShouldProcessRequest(hostname: hostname)
     }
 
     /**
@@ -96,22 +192,44 @@ public class ApproovDefaultMessageSigning: ApproovServiceMutator, CustomStringCo
         return self
     }
 
-    /**
-     * Builds the signature parameters for a given request.
-     *
-     * - Parameters:
-     *   - provider: The component provider for the request.
-     *   - changes: The request mutations to apply.
-     * - Returns: The generated `SignatureParameters`, or `nil` if no factory is available.
-     */
-    private func buildSignatureParameters(provider: ApproovGRPCComponentProvider, changes: ApproovRequestMutations) throws -> SignatureParameters? {
-        let factory = hostFactories[provider.getAuthority()] ?? defaultFactory
-        return try factory?.buildSignatureParameters(provider: provider, changes: changes)
+    @discardableResult
+    func setInstallMessageSignatureProviderForTesting(_ provider: ((String) -> String?)?) -> ApproovDefaultMessageSigning {
+        installMessageSignatureProviderForTesting = provider
+        return self
+    }
+
+    @discardableResult
+    func setAccountMessageSignatureProviderForTesting(_ provider: ((String) -> String?)?) -> ApproovDefaultMessageSigning {
+        accountMessageSignatureProviderForTesting = provider
+        return self
+    }
+
+    private func installMessageSignature(message: String) -> String? {
+        return installMessageSignatureProviderForTesting?(message) ?? ApproovService.getInstallMessageSignature(message: message)
+    }
+
+    private func accountMessageSignature(message: String) -> String? {
+        return accountMessageSignatureProviderForTesting?(message) ?? ApproovService.getAccountMessageSignature(message: message)
+    }
+
+    /// The factory for the request's host, compared as pins are looked up, or the default factory.
+    private func factory(for provider: ApproovGRPCComponentProvider) -> SignatureParametersFactory? {
+        let host = ApproovService.normalisedHost(provider.getRequest().hostname)
+        return hostFactories.first { ApproovService.normalisedHost($0.key) == host }?.value ?? defaultFactory
     }
 
     /**
-     * Processes a request to add message signature headers. Called after the Approov interceptor has
-     * applied its token / header mutations.
+     * Builds the signature parameters for a given request.
+     *
+     * - Returns: The generated `SignatureParameters`, or `nil` if no factory is available.
+     */
+    private func buildSignatureParameters(provider: ApproovGRPCComponentProvider, changes: ApproovRequestMutations) throws -> SignatureParameters? {
+        return try factory(for: provider)?.buildSignatureParameters(provider: provider, changes: changes)
+    }
+
+    /**
+     * Processes a request to add message signature headers. The decisions mutator processes the
+     * request first, and the request it returns is signed.
      *
      * - Parameters:
      *   - request: The Approov gRPC request.
@@ -122,122 +240,133 @@ public class ApproovDefaultMessageSigning: ApproovServiceMutator, CustomStringCo
      */
     public func handleInterceptorProcessedRequest(_ request: ApproovRequest,
                                                    changes: ApproovRequestMutations) throws -> ApproovRequest {
-        return try processedRequest(request, changes: changes)
+        return try signedRequest(decider.handleInterceptorProcessedRequest(request, changes: changes), changes: changes)
+    }
+
+    @available(*, deprecated, message: "Use handleInterceptorProcessedRequest instead.")
+    public func processedRequest(_ request: ApproovRequest, changes: ApproovRequestMutations) throws -> ApproovRequest {
+        return try signedRequest(request, changes: changes)
+    }
+
+    private static func withoutSignatureHeaders(_ request: ApproovRequest) -> ApproovRequest {
+        var unsigned = request
+        for field in ["Signature", "Signature-Input", "Signature-Base-Digest", "Content-Digest"] {
+            unsigned.headers.remove(name: field)
+        }
+        return unsigned
+    }
+
+    // A missing signature is logged at a higher level the first time in the process, then at debug
+    // level, so a device that never produces one does not log on every request. Guarded by
+    // missingLogLock.
+    private static let missingLogLock = NSLock()
+    private static var installMissingLogged = false
+    private static var accountMissingLogged = false
+    private static var unsignedLogged = false
+
+    internal static func resetMissingSignatureLogsForTesting() {
+        missingLogLock.lock()
+        installMissingLogged = false
+        accountMissingLogged = false
+        unsignedLogged = false
+        missingLogLock.unlock()
+    }
+
+    private static func logMissingSignatures(_ missing: [(String, String)], produced: Bool) {
+        guard !missing.isEmpty else { return }
+        missingLogLock.lock()
+        defer { missingLogLock.unlock() }
+        if !produced {
+            let first = !unsignedLogged
+            unsignedLogged = true
+            let detail = missing.map { "\($0.0) signature \($0.1)" }.joined(separator: ": ")
+            ApproovService.log(first ? .error : .debug,
+                               "ApproovService: no message signature could be produced, proceeding unsigned: \(detail)")
+            return
+        }
+        for (sigId, reason) in missing {
+            let first = (sigId == "install") ? !installMissingLogged : !accountMissingLogged
+            if sigId == "install" { installMissingLogged = true } else { accountMissingLogged = true }
+            ApproovService.log(first ? .warning : .debug,
+                               "ApproovService: \(sigId) message signature \(reason), signed without it")
+        }
     }
 
     /**
-     * Helper to process the request signature changes.
+     * Signs a request that carries the token header. Each selected signature is a member of one
+     * Signature and one Signature-Input dictionary. A member that cannot be produced is left out;
+     * with no member, the request is sent unsigned. A missing member is logged once per process at a
+     * higher level, then at debug level. An unsupported algorithm and a required body digest that
+     * cannot be generated fail the request.
      */
-    public func processedRequest(_ request: ApproovRequest, changes: ApproovRequestMutations) throws -> ApproovRequest {
-        // If the request doesn't have an Approov token, we don't need to sign it
-        if request.headers.first(name: ApproovService.approovTokenHeaderAndPrefix.approovTokenHeader) != nil {
-            // Generate and add a message signature
-            let provider = ApproovGRPCComponentProvider(request: request)
-            guard let params = try buildSignatureParameters(provider: provider, changes: changes) else {
-                // No signature to be added; proceed with the original request
-                return request
-            }
-
-            // Build the signature base. A failure here is fail-open (proceed unsigned + log at error).
-            let baseBuilder = SignatureBaseBuilder(sigParams: params, ctx: provider)
-            let message: String
-            do {
-                message = try baseBuilder.createSignatureBase()
-            } catch {
-                if ApproovService.loggingLevel >= .error {
-                    os_log("ApproovService: failed to build the signature base, skipping signing: %@", type: .error, error.localizedDescription)
-                }
-                return provider.getRequest()
-            }
-            // WARNING never log the message as it contains an Approov token which provides access to your API.
-
-            // Generate the signature
-            let sigId: String
-            let signature: Data
-            switch params.getAlg() {
-            case ApproovDefaultMessageSigning.ALG_ES256:
-                sigId = "install"
-                // Message signing is fail-open: if the SDK cannot provide a usable install signature
-                // (no signature available, or a value that cannot be base64-decoded) we proceed
-                // unsigned and log at error level, rather than aborting the request.
-                guard let base64Signature = ApproovService.getInstallMessageSignature(message: message),
-                      let decodedSignature = Data(base64Encoded: base64Signature) else {
-                    if ApproovService.loggingLevel >= .error {
-                        os_log("ApproovService: install message signature unavailable, skipping signing", type: .error)
-                    }
-                    return provider.getRequest()
-                }
-                // Decode the signature from ASN.1 DER format. A malformed signature is also treated as
-                // fail-open (proceed unsigned + log) rather than aborting the request.
-                do {
-                    signature = try ApproovDefaultMessageSigning.decodeASN_1_DER_ES256_Signature(decodedSignature)
-                } catch {
-                    if ApproovService.loggingLevel >= .error {
-                        os_log("ApproovService: failed to decode ASN.1 DER install signature, skipping signing: %@",
-                               type: .error, error.localizedDescription)
-                    }
-                    return provider.getRequest()
-                }
-            case ApproovDefaultMessageSigning.ALG_HS256:
-                sigId = "account"
-                // Fail-open: if the SDK cannot provide a usable account signature (none available, e.g.
-                // no mksid yet, or a value that cannot be base64-decoded) we proceed unsigned and log.
-                guard let base64Signature = ApproovService.getAccountMessageSignature(message: message),
-                      let decodedSignature = Data(base64Encoded: base64Signature) else {
-                    if ApproovService.loggingLevel >= .error {
-                        os_log("ApproovService: account message signature unavailable, skipping signing", type: .error)
-                    }
-                    return provider.getRequest()
-                }
-                signature = decodedSignature
-            default:
-                // Unsupported algorithm is a configuration error and is one of the two signing failures
-                // (with a required body digest) that fail closed.
-                throw ApproovError.permanentError(message: "Unsupported algorithm identifier: \(params.getAlg() ?? "unknown")")
-            }
-
-            // Create signature headers. Serialization failure (a thrown error or a nil result) is
-            // fail-open: proceed unsigned and log at error level rather than aborting the request.
-            let sigHeader: String
-            let sigInputHeader: String
-            do {
-                guard let sh = try SFV.serializeDictionary(key: sigId, data: signature),
-                      let sih = try SFV.serializeDictionary(key: sigId, innerList: params.toComponentValue()) else {
-                    if ApproovService.loggingLevel >= .error {
-                        os_log("ApproovService: failed to serialize signature headers, skipping signing", type: .error)
-                    }
-                    return provider.getRequest()
-                }
-                sigHeader = sh
-                sigInputHeader = sih
-            } catch {
-                if ApproovService.loggingLevel >= .error {
-                    os_log("ApproovService: failed to serialize signature headers, skipping signing: %@", type: .error, error.localizedDescription)
-                }
-                return provider.getRequest()
-            }
-
-            // Add headers to the request. Use replaceOrAdd so that re-processing an already-signed
-            // request does not emit duplicate Signature / Signature-Input header lines.
-            var signedRequest = provider.getRequest()
-            signedRequest.headers.replaceOrAdd(name: "Signature", value: sigHeader)
-            signedRequest.headers.replaceOrAdd(name: "Signature-Input", value: sigInputHeader)
-
-            if params.isDebugMode() {
-                let digest = ApproovDefaultMessageSigning.sha256(data: Data(message.utf8))
-                if let sigBaseDigestHeader = (try? SFV.serializeDictionary(key: "sha-256", data: digest)) ?? nil {
-                    signedRequest.headers.replaceOrAdd(name: "Signature-Base-Digest", value: sigBaseDigestHeader)
-                } else {
-                    if ApproovService.loggingLevel >= .debug {
-                        os_log("ApproovService: Failed to get digest algorithm - no debug entry", type: .debug)
-                    }
-                }
-            }
-
-            return signedRequest
+    func signedRequest(_ request: ApproovRequest, changes: ApproovRequestMutations) throws -> ApproovRequest {
+        // Sign only a request that carries the token header the layer added
+        guard changes.getTokenHeaderKey() != nil else {
+            return request
         }
-
-        return request
+        let provider = ApproovGRPCComponentProvider(request: request)
+        guard let params = try buildSignatureParameters(provider: provider, changes: changes) else {
+            return request
+        }
+        let algorithms = params.getAlg().map { [$0] } ?? (factory(for: provider)?.signatureAlgorithms() ?? [])
+        for alg in algorithms where alg != ApproovDefaultMessageSigning.ALG_ES256 && alg != ApproovDefaultMessageSigning.ALG_HS256 {
+            throw ApproovError.permanentError(message: "Unsupported algorithm identifier: \(alg)")
+        }
+        var signatures: [(String, Data)] = []
+        var inputs: [(String, InnerList)] = []
+        var firstMessage: String?
+        var missing: [(String, String)] = []
+        for alg in algorithms {
+            let memberParams = SignatureParameters(base: params).setAlg(alg)
+            let sigId = (alg == ApproovDefaultMessageSigning.ALG_ES256) ? "install" : "account"
+            do {
+                // WARNING never log the message: it contains an Approov token which gives access to your API.
+                let message = try SignatureBaseBuilder(sigParams: memberParams, ctx: provider).createSignatureBase()
+                let signature: Data
+                if alg == ApproovDefaultMessageSigning.ALG_ES256 {
+                    guard let base64Signature = installMessageSignature(message: message),
+                          let decodedSignature = Data(base64Encoded: base64Signature) else {
+                        missing.append((sigId, "unavailable"))
+                        continue
+                    }
+                    signature = try ApproovDefaultMessageSigning.decodeASN_1_DER_ES256_Signature(decodedSignature)
+                } else {
+                    guard let base64Signature = accountMessageSignature(message: message),
+                          let decodedSignature = Data(base64Encoded: base64Signature) else {
+                        missing.append((sigId, "unavailable"))
+                        continue
+                    }
+                    signature = decodedSignature
+                }
+                inputs.append((sigId, try memberParams.toComponentValue()))
+                signatures.append((sigId, signature))
+                firstMessage = firstMessage ?? message
+            } catch {
+                missing.append((sigId, "failed: \(error.localizedDescription)"))
+            }
+        }
+        ApproovDefaultMessageSigning.logMissingSignatures(missing, produced: !signatures.isEmpty)
+        guard !signatures.isEmpty else {
+            return ApproovDefaultMessageSigning.withoutSignatureHeaders(provider.getRequest())
+        }
+        guard let sigHeader = (try? SFV.serializeDictionary(entries: signatures)) ?? nil,
+              let sigInputHeader = (try? SFV.serializeDictionary(entries: inputs)) ?? nil else {
+            ApproovService.log(.error, "ApproovService: failed to serialize signature headers, skipping signing")
+            return ApproovDefaultMessageSigning.withoutSignatureHeaders(provider.getRequest())
+        }
+        // Use replaceOrAdd so that re-processing an already-signed request does not emit duplicate lines.
+        var signedRequest = provider.getRequest()
+        signedRequest.headers.replaceOrAdd(name: "Signature", value: sigHeader)
+        signedRequest.headers.replaceOrAdd(name: "Signature-Input", value: sigInputHeader)
+        if params.isDebugMode(), let message = firstMessage {
+            let digest = ApproovDefaultMessageSigning.sha256(data: Data(message.utf8))
+            if let sigBaseDigestHeader = (try? SFV.serializeDictionary(key: "sha-256", data: digest)) ?? nil {
+                signedRequest.headers.replaceOrAdd(name: "Signature-Base-Digest", value: sigBaseDigestHeader)
+            } else {
+                ApproovService.log(.debug, "ApproovService: Failed to get digest algorithm - no debug entry")
+            }
+        }
+        return signedRequest
     }
 
     /**
@@ -385,6 +514,7 @@ open class SignatureParametersFactory {
     private var baseParameters: SignatureParameters?
     private var bodyDigestAlgorithm: String?
     private var bodyDigestRequired: Bool = false
+    private var useInstallMessageSigning: Bool = true
     private var useAccountMessageSigning: Bool = false
     private var addCreated: Bool = false
     private var expiresLifetime: Int64 = 0
@@ -420,16 +550,40 @@ open class SignatureParametersFactory {
         return self
     }
 
+    /// Selects the install signature only.
     @discardableResult
     public func setUseInstallMessageSigning() -> SignatureParametersFactory {
+        self.useInstallMessageSigning = true
         self.useAccountMessageSigning = false
         return self
     }
 
+    /// Selects the account signature only.
     @discardableResult
     public func setUseAccountMessageSigning() -> SignatureParametersFactory {
+        self.useInstallMessageSigning = false
         self.useAccountMessageSigning = true
         return self
+    }
+
+    /// Selects both signatures, as two members of one Signature dictionary.
+    @discardableResult
+    public func setUseInstallAndAccountMessageSigning() -> SignatureParametersFactory {
+        self.useInstallMessageSigning = true
+        self.useAccountMessageSigning = true
+        return self
+    }
+
+    /// The algorithms of the signatures to produce, install first.
+    func signatureAlgorithms() -> [String] {
+        var algorithms: [String] = []
+        if useInstallMessageSigning {
+            algorithms.append(ApproovDefaultMessageSigning.ALG_ES256)
+        }
+        if useAccountMessageSigning {
+            algorithms.append(ApproovDefaultMessageSigning.ALG_HS256)
+        }
+        return algorithms
     }
 
     @discardableResult
@@ -469,10 +623,8 @@ open class SignatureParametersFactory {
         } else {
             requestParameters = SignatureParameters(base: baseParameters!)
         }
-        requestParameters.setAlg(useAccountMessageSigning ? ApproovDefaultMessageSigning.ALG_HS256 : ApproovDefaultMessageSigning.ALG_ES256)
-
         if addCreated || expiresLifetime > 0 {
-            let currentTime = Int64(Date().timeIntervalSince1970)
+            let currentTime = ApproovService.serverAdjustedTimeMS() / 1000
             if addCreated {
                 requestParameters.setCreated(currentTime)
             }
@@ -550,12 +702,19 @@ public class ApproovGRPCComponentProvider: ComponentProvider {
     /// `@target-uri` of "https://https://host/path" would produce a signature base no backend can
     /// reconstruct, and it is exactly the shape the tests were passing.
     private var normalizedAuthority: String {
-        let hostname = request.hostname
-        let lower = hostname.lowercased()
-        for scheme in ["https://", "http://"] where lower.hasPrefix(scheme) {
-            return String(hostname.dropFirst(scheme.count))
+        var authority = Substring(request.hostname)
+        if let range = authority.range(of: "://") {
+            authority = authority[range.upperBound...]
         }
-        return hostname
+        if let slash = authority.firstIndex(of: "/") {
+            authority = authority[..<slash]
+        }
+        // RFC 9421: the authority is lowercase and leaves out the default port of the scheme.
+        var result = authority.lowercased()
+        if result.hasSuffix(":443") {
+            result.removeLast(4)
+        }
+        return result
     }
 
     public func getAuthority() -> String {
