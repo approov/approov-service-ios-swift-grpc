@@ -222,7 +222,10 @@ final class Signing370Tests: XCTestCase {
             .putHostFactory(hostName: targetHost.uppercased() + ".", factory: accountOnly)
         let response = decide(targetURLString, mutator: signing)
         XCTAssertTrue(try XCTUnwrap(response.request.headers.first(name: "Signature")).hasPrefix("account=:"))
-        let other = decide("https://" + targetHost.uppercased(), mutator: signing)
+        let schemeAndPort = ApproovDefaultMessageSigning()
+            .setDefaultFactory(ApproovDefaultMessageSigning.generateDefaultSignatureParametersFactory())
+            .putHostFactory(hostName: "https://" + targetHost.uppercased() + ":443", factory: accountOnly)
+        let other = decide(targetURLString, mutator: schemeAndPort)
         XCTAssertTrue(try XCTUnwrap(other.request.headers.first(name: "Signature")).hasPrefix("account=:"))
     }
 
