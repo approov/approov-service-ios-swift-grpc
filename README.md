@@ -115,7 +115,7 @@ Pass the bare host name and the port, the same values that you give to `connect(
 
 * [What each call carries](ADVANCED.md#what-each-call-carries), and [what happens when a token fetch fails](ADVANCED.md#what-happens-by-default)
 * [Service mutators](ADVANCED.md#service-mutators), which change those decisions, for example `ApproovService.setServiceMutator(.ALWAYS_PROCEED)`
-* [Message signing](ADVANCED.md#message-signing), which you install with one call, for example `ApproovDefaultMessageSigning.combined(decisions: .ALWAYS_PROCEED)`
+* [Message signing](ADVANCED.md#message-signing), which you install with one call, for example `ApproovDefaultMessageSigning.combined(decisions: .ALWAYS_PROCEED)`. A backend can check the install signature only when the Approov token carries the install public key. Your account turns this on with `approov policy -setInstallPubKey on`. See [installation message signing](https://docs.approov.io/operations/message-signing/installation/).
 * [Header names](ADVANCED.md#header-names), [secure strings](ADVANCED.md#secure-strings), [token binding](ADVANCED.md#token-binding) and [excluding URLs](ADVANCED.md#excluding-urls)
 * [What gRPC cannot do](ADVANCED.md#what-grpc-cannot-do), and [diagnostics](ADVANCED.md#diagnostics)
 
