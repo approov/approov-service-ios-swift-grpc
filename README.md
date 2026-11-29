@@ -98,14 +98,14 @@ class ClientInterceptorFactory: Your_YourClientInterceptorFactoryProtocol {
     }
 
     func makeProtectedInterceptors() -> [ClientInterceptor<Your_ProtectedRequest, Your_ProtectedReply>] {
-        return [ApproovClientInterceptor<Your_ProtectedRequest, Your_ProtectedReply>(hostname: hostname)]
+        return [ApproovClientInterceptor<Your_ProtectedRequest, Your_ProtectedReply>(hostname: hostname, usesTLS: true)]
     }
 }
 
 let client = Your_YourClient(channel: channel, interceptors: ClientInterceptorFactory(hostname: hostname))
 ```
 
-Pass the bare host name, the same value that you give to `connect(host:port:)`. The interceptor adds the token header to the call metadata and can substitute [secure strings](ADVANCED.md#secure-strings).
+Pass the bare host name, the same value that you give to `connect(host:port:)`, and `usesTLS: true` because the channel uses TLS. On a channel without TLS, the package makes no Approov change to a call. The interceptor adds the token header to the call metadata and can substitute [secure strings](ADVANCED.md#secure-strings).
 
 ## CUSTOMIZING THE BEHAVIOUR
 

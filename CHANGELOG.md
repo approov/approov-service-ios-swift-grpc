@@ -24,6 +24,7 @@ Changes since 3.5.4. Entries marked **Breaking** need a source change.
 - When the package fails a call, it sends nothing and ends the call with the status `UNAVAILABLE`. The status message tells the error and the status `cause` is the `ApproovError`. See [errors your app can see](ADVANCED.md#errors-your-app-can-see).
 
 ### Added
+- `makeInterceptor()` on an `ApproovClientConnection` builder gives an `ApproovClientInterceptor` for the channel that the builder made.
 - The standard mutators `.CLOSE_FAILURE`, the default, which keeps the 3.5.x decisions, and `.ALWAYS_PROCEED`, which never aborts a call because of its token fetch. Install one with `ApproovService.setServiceMutator(.ALWAYS_PROCEED)`. See [what happens by default](ADVANCED.md#what-happens-by-default).
 - `ApproovDefaultMessageSigning.combined()` and `combined(decisions:)` give a signer that adds both the install and the account signature and makes the decisions you pass, for example `ApproovDefaultMessageSigning.combined(decisions: .ALWAYS_PROCEED)`. See [message signing](ADVANCED.md#message-signing).
 - `SignatureParametersFactory.setUseInstallAndAccountMessageSigning()` adds the account signature to the install signature.
@@ -35,6 +36,7 @@ Changes since 3.5.4. Entries marked **Breaking** need a source change.
 - `ApproovServiceMutatorDefault`. Use `.DEFAULT`, as in `ApproovService.setServiceMutator(.DEFAULT)`.
 
 ### Removed
+- **Breaking:** `ApproovClientInterceptor(hostname:)`. Use `ApproovClientInterceptor(hostname:usesTLS:)`. The package gives the SDK `https://<host>` for a channel with TLS and `http://<host>` for a channel without TLS. On a channel without TLS, the SDK answers `BAD_URL` for your API domains, and the call fails under `.CLOSE_FAILURE` and goes out with no Approov change under `.ALWAYS_PROCEED`.
 - **Breaking:** `prefetch()` and `proceedOnNetworkFail`, which had no effect. To send calls after a network failure, use `setServiceMutator(.ALWAYS_PROCEED)`.
 
 ### Fixed

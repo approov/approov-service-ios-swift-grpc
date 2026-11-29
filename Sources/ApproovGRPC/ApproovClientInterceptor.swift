@@ -26,10 +26,25 @@ import os.log
 public class ApproovClientInterceptor<Request, Reply>: ClientInterceptor<Request, Reply> {
 
     // hostname/domain for which to add an Approov token to every GRPC request
-    private let hostname: String
+    let hostname: String
 
-    public init(hostname: String) {
+    // true only if the channel uses TLS
+    let usesTLS: Bool
+
+    /// Creates an interceptor for the calls on one channel.
+    ///
+    /// - Parameters:
+    ///   - hostname: the host name that you give to `connect(host:port:)`.
+    ///   - usesTLS: true only if the channel uses TLS. The SDK gets "https://<host>" for a channel with TLS
+    ///     and "http://<host>" for a channel without TLS. A channel without TLS gets no Approov change.
+    public init(hostname: String, usesTLS: Bool) {
         self.hostname = hostname
+        self.usesTLS = usesTLS
+    }
+
+    @available(*, unavailable, message: "Use init(hostname:usesTLS:)")
+    public init(hostname: String) {
+        fatalError("Use init(hostname:usesTLS:)")
     }
 
     public override func send(
@@ -43,7 +58,8 @@ public class ApproovClientInterceptor<Request, Reply>: ClientInterceptor<Request
             do {
                 // context.path is the RPC path (e.g. "/package.Service/Method") and is passed through
                 // so message signing can include the @path / @target-uri derived components.
-                headers = try ApproovService.updateRequestHeaders(headers: headers, hostname: hostname, path: context.path)
+                headers = try ApproovService.updateRequestHeaders(headers: headers, hostname: hostname, path: context.path,
+                                                                  usesTLS: usesTLS)
                 // Forward the request part to the next interceptor.
                 context.send(.metadata(headers), promise: promise)
             } catch {

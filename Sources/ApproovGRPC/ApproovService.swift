@@ -496,11 +496,13 @@ public class ApproovService {
      * Note this is a blocking function and must not be called from the UI thread!
      *
      * @param headers is the collection of headers to be updated
+     * @param usesTLS is true only if the channel uses TLS. A channel without TLS gets no Approov change.
      * @return headers passed in, or modified by adding an Approov token header and new header values if required
      * @throws ApproovError if it is not possible to obtain secure strings for substitution
      */
-    public static func updateRequestHeaders(headers: HPACKHeaders, hostname: String, path: String? = nil) throws -> HPACKHeaders {
-        let request = ApproovRequest(hostname: hostname, headers: headers, path: path)
+    public static func updateRequestHeaders(headers: HPACKHeaders, hostname: String, path: String? = nil,
+                                            usesTLS: Bool = true) throws -> HPACKHeaders {
+        let request = ApproovRequest(hostname: hostname, headers: headers, path: path, usesTLS: usesTLS)
         let response = updateRequestWithApproov(request: request)
         if let error = response.error {
             throw error
@@ -574,7 +576,8 @@ public class ApproovService {
         let bindingValue = bindHeader.isEmpty ? nil : request.headers.first(name: bindHeader)
 
         // fetch the Approov token, bound to the binding value if there is one
-        let approovResult = fetchToken(for: hostname, bindingValue: bindingValue)
+        let url = request.url
+        let approovResult = fetchToken(for: url, bindingValue: bindingValue)
         recordLastARC(approovResult)
         log(.debug, "ApproovService: update headers \(hostname): \(approovResult.loggableToken())")
         if approovResult.isConfigChanged {
@@ -585,8 +588,7 @@ public class ApproovService {
 
         // A protected channel, which can carry secrets, is a token-protected API (SUCCESS) or a secrets-only API
         // (UNPROTECTED_URL). Any other status but UNKNOWN_URL is a failure status, which says nothing about the
-        // host, so there the pin set decides. The interceptor cannot see the channel scheme, so the app must use
-        // a TLS channel for an Approov API domain.
+        // host, so there the pin set decides.
         let status = approovResult.status
         let isFailure = status != .success && status != .unprotectedURL && status != .unknownURL
         let isProtectedChannel = status == .success || status == .unprotectedURL
@@ -597,7 +599,7 @@ public class ApproovService {
             let decisions = ApproovStandardDecisions()
             do {
                 _ = try ApproovStandardDecisions.withCurrent(decisions) {
-                    try mutator.handleInterceptorFetchTokenResult(approovResult, url: hostname)
+                    try mutator.handleInterceptorFetchTokenResult(approovResult, url: url)
                 }
             } catch let approovError as ApproovError where decisions.contains(approovError) {
                 // a standard decision does not apply to a host that is not listed
@@ -612,12 +614,18 @@ public class ApproovService {
 
         let shouldAddToken: Bool
         do {
-            shouldAddToken = try mutator.handleInterceptorFetchTokenResult(approovResult, url: hostname)
+            shouldAddToken = try mutator.handleInterceptorFetchTokenResult(approovResult, url: url)
         } catch {
             applyMutatorError(error, response: &response, context: "Approov token fetch")
             return response
         }
         response.decision = .ShouldProceed
+        // A channel without TLS gets no change from Approov: no token or trace header, no secure strings and no
+        // signatures. The mutator only decides if the call fails or goes out.
+        if !request.usesTLS {
+            log(.debug, "ApproovService: \(hostname) proceeds unchanged, the channel does not use TLS")
+            return response
+        }
         if isFailure {
             log(.debug, "ApproovService: \(hostname) proceeds after \(statusName(status)), ARC: \(approovResult.arc), reasons: \(approovResult.rejectionReasons)")
         }
@@ -789,7 +797,7 @@ public class ApproovService {
      * exclusion regex are forwarded by the interceptor without Approov request mutation.
      *
      * gRPC has no natural request URL at the interceptor layer, so the regex is matched against
-     * the request hostname (or "https://<hostname><path>" if a path is available). This is a
+     * "https://<hostname><path>", or "http://<hostname><path>" for a channel without TLS. This is a
      * limitation of the gRPC adaptation compared to URL-based service layers.
      */
     public static func addExclusionURLRegex(urlRegex: String) {
@@ -1121,14 +1129,14 @@ public class ApproovService {
      * bindingLock, as otherwise two requests that bind different values can each get a token bound to the value
      * of the other. Requests without a binding value do not take the lock.
      */
-    private static func fetchToken(for hostname: String, bindingValue: String?) -> ApproovTokenFetchResult {
+    private static func fetchToken(for url: String, bindingValue: String?) -> ApproovTokenFetchResult {
         guard let bindingValue else {
-            return Approov.fetchTokenAndWait(hostname)
+            return Approov.fetchTokenAndWait(url)
         }
         bindingLock.lock()
         defer { bindingLock.unlock() }
         Approov.setDataHashInToken(bindingValue)
-        return Approov.fetchTokenAndWait(hostname)
+        return Approov.fetchTokenAndWait(url)
     }
 
     /**

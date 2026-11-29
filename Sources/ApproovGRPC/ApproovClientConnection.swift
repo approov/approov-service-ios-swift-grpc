@@ -143,6 +143,16 @@ extension ApproovClientConnection {
             return connect(host: host, port: 443)
         }
 
+        /// Returns an interceptor for the channel that `connect(host:port:)` made. The channel uses TLS.
+        ///
+        /// - Precondition: `connect(host:port:)` was called on this builder.
+        public func makeInterceptor<Request, Reply>() -> ApproovClientInterceptor<Request, Reply> {
+            guard let hostname else {
+                preconditionFailure("ApproovClientConnection.Builder: call connect(host:port:) before makeInterceptor()")
+            }
+            return ApproovClientInterceptor<Request, Reply>(hostname: hostname, usesTLS: true)
+        }
+
     }
 
 }

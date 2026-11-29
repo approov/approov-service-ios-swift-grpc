@@ -22,8 +22,6 @@ struct InterceptorTestPayload: GRPCPayload, Equatable {
 final class Interceptor370Tests: XCTestCase {
     private let accountID = "#test-account#mAxOF0ekJUOC36J5XWmVmVipOcUoEdMjhPSp2FVtyTo="
     private let targetHost = "grpc.example.com"
-    // the test SDK gives a token only for a URL with a scheme
-    private let targetURLString = "https://grpc.example.com"
     private let path = "/echo.Echo/Get"
 
     override func setUpWithError() throws {
@@ -34,7 +32,8 @@ final class Interceptor370Tests: XCTestCase {
         MiniSDKAttesterProxyController.resetSdkForTesting()
         MiniSDKAttesterProxyController.loadScenarioJSON("""
             { "activeCase": "\(caseName)", "cases": { "\(caseName)": {
-                "protectedDomains": ["\(targetHost)"], "pins": { "public-key-sha256": { "\(targetHost)": [] } } } } }
+                "protectedDomains": ["\(targetHost)"], "pins": { "public-key-sha256": { "\(targetHost)": [] } },
+                "initialSecureStrings": { "header-key": "header-secret" } } } }
             """)
         ApproovService.resetForTesting()
         ApproovService.setLoggingLevel(.off)
@@ -66,9 +65,24 @@ final class Interceptor370Tests: XCTestCase {
         }
     }
 
+    /// Records the URL that the package gives to the token fetch decision, then decides as the base mutator does.
+    private final class RecordingMutator: ApproovServiceMutator {
+        let base: ApproovServiceMutator
+        var urls: [String] = []
+
+        init(_ base: ApproovServiceMutator) {
+            self.base = base
+        }
+
+        func handleInterceptorFetchTokenResult(_ approovResults: ApproovTokenFetchResult, url: String) throws -> Bool {
+            urls.append(url)
+            return try base.handleInterceptorFetchTokenResult(approovResults, url: url)
+        }
+    }
+
     /// Makes a unary call through the interceptor and returns what reached the transport and the call status.
     private func call(_ interceptor: ApproovClientInterceptor<InterceptorTestPayload, InterceptorTestPayload>,
-                      tokenStatus: String? = nil) throws -> CallResult {
+                      headers: HPACKHeaders = [:], tokenStatus: String? = nil) throws -> CallResult {
         if let tokenStatus {
             MiniSDKAttesterProxyController.setNextAttestationDirectiveJSON(
                 #"{ "operation": "fetchApproovToken", "response": { "status": "\#(tokenStatus)" } }"#)
@@ -78,7 +92,8 @@ final class Interceptor370Tests: XCTestCase {
         let response: FakeUnaryResponse<InterceptorTestPayload, InterceptorTestPayload> =
             channel.makeFakeUnaryResponse(path: path) { sent.append($0) }
         let rpc: UnaryCall<InterceptorTestPayload, InterceptorTestPayload> = channel.makeUnaryCall(
-            path: path, request: InterceptorTestPayload(), callOptions: CallOptions(), interceptors: [interceptor])
+            path: path, request: InterceptorTestPayload(), callOptions: CallOptions(customMetadata: headers),
+            interceptors: [interceptor])
         var status: GRPCStatus?
         rpc.status.whenSuccess { status = $0 }
         (rpc.eventLoop as? EmbeddedEventLoop)?.run()
@@ -93,7 +108,7 @@ final class Interceptor370Tests: XCTestCase {
     // MARK: - Abort
 
     func testAbortEndsTheCallWithUnavailableAndTheCauseAndSendsNothing() throws {
-        let result = try call(ApproovClientInterceptor(hostname: targetURLString), tokenStatus: "REJECTED")
+        let result = try call(ApproovClientInterceptor(hostname: targetHost, usesTLS: true), tokenStatus: "REJECTED")
         let status = try XCTUnwrap(result.status)
         XCTAssertEqual(status.code, .unavailable)
         XCTAssertTrue(status.message?.contains("REJECTED") ?? false, String(describing: status.message))
@@ -104,9 +119,67 @@ final class Interceptor370Tests: XCTestCase {
     }
 
     func testCallThatProceedsCarriesTheToken() throws {
-        let result = try call(ApproovClientInterceptor(hostname: targetURLString))
+        let result = try call(ApproovClientInterceptor(hostname: targetHost, usesTLS: true))
         XCTAssertEqual(result.status?.code, .ok)
         let token = try XCTUnwrap(result.metadata?.first(name: "Approov-Token"))
         XCTAssertFalse(token.isEmpty)
+    }
+
+    // MARK: - Channel TLS
+
+    func testTheSDKGetsAnHTTPSURLOnlyForAChannelWithTLS() throws {
+        let recording = RecordingMutator(ApproovCloseFailureMutator.CLOSE_FAILURE)
+        ApproovService.setServiceMutator(recording)
+        _ = try call(ApproovClientInterceptor(hostname: targetHost, usesTLS: true))
+        _ = try call(ApproovClientInterceptor(hostname: targetHost, usesTLS: false))
+        XCTAssertEqual(recording.urls, ["https://\(targetHost)", "http://\(targetHost)"])
+    }
+
+    func testChannelWithoutTLSFailsWithBadURLUnderCloseFailure() throws {
+        let mutators: [(String, ApproovServiceMutator)] = [("CLOSE_FAILURE", ApproovCloseFailureMutator.CLOSE_FAILURE),
+                                                           ("DEFAULT", ApproovCloseFailureMutator.DEFAULT)]
+        for (name, mutator) in mutators {
+            ApproovService.setServiceMutator(mutator)
+            let result = try call(ApproovClientInterceptor(hostname: targetHost, usesTLS: false),
+                                  headers: ["Api-Key": "header-key"])
+            XCTAssertEqual(result.status?.code, .unavailable, name)
+            XCTAssertTrue(result.status?.message?.contains("BAD_URL") ?? false, "\(name): \(String(describing: result.status))")
+            guard case ApproovError.permanentError? = result.status?.cause else {
+                XCTFail("\(name): the cause is the ApproovError, got \(String(describing: result.status?.cause))")
+                continue
+            }
+            XCTAssertTrue(result.sent.isEmpty, "\(name): no frame is sent: \(result.sent)")
+        }
+    }
+
+    func testChannelWithoutTLSProceedsWithNoApproovChangeUnderAlwaysProceed() throws {
+        ApproovService.addSubstitutionHeader(header: "Api-Key", prefix: nil)
+        ApproovService.setUseApproovStatusIfNoToken(shouldUse: true)
+        let signing = ApproovDefaultMessageSigning.combined(decisions: .ALWAYS_PROCEED)
+        let mutators: [(String, ApproovServiceMutator)] = [("ALWAYS_PROCEED", ApproovAlwaysProceedMutator.ALWAYS_PROCEED),
+                                                           ("combined(decisions: .ALWAYS_PROCEED)", signing)]
+        for (name, mutator) in mutators {
+            ApproovService.setServiceMutator(mutator)
+            let result = try call(ApproovClientInterceptor(hostname: targetHost, usesTLS: false),
+                                  headers: ["Api-Key": "header-key"])
+            XCTAssertEqual(result.status?.code, .ok, name)
+            let metadata = try XCTUnwrap(result.metadata, name)
+            XCTAssertNil(metadata.first(name: "Approov-Token"), "\(name): no token header")
+            XCTAssertNil(metadata.first(name: "Approov-TraceID"), "\(name): no trace header")
+            XCTAssertNil(metadata.first(name: "Signature"), "\(name): no signature")
+            XCTAssertNil(metadata.first(name: "Signature-Input"), "\(name): no signature input")
+            XCTAssertEqual(metadata.first(name: "Api-Key"), "header-key", "\(name): no secure string")
+        }
+    }
+
+    func testTLSBuilderMakesAnInterceptorForItsChannel() throws {
+        let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+        defer { try? group.syncShutdownGracefully() }
+        let builder = ApproovClientConnection.usingTLSBackedByNIOSSL(on: group)
+        let connection = builder.connect(host: targetHost, port: 443)
+        defer { try? connection.close().wait() }
+        let interceptor: ApproovClientInterceptor<InterceptorTestPayload, InterceptorTestPayload> = builder.makeInterceptor()
+        XCTAssertEqual(interceptor.hostname, targetHost)
+        XCTAssertTrue(interceptor.usesTLS)
     }
 }

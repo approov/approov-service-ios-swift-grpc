@@ -21,19 +21,35 @@ import NIOHPACK
 /**
  * ApproovRequest stores information about a gRPC request being processed for Approov.
  *
- * gRPC requests carry no URL, query string or body at the interceptor layer; only the
- * target hostname and the metadata `HPACKHeaders` are available. An optional `path` is
- * carried for future signing use but is nil in the current flow.
+ * gRPC requests carry no URL, query string or body at the interceptor layer. Only the target
+ * hostname, the RPC path, the metadata `HPACKHeaders` and whether the channel uses TLS are
+ * available.
  */
 public struct ApproovRequest {
     public var hostname: String
     public var headers: HPACKHeaders
     public var path: String?
+    /// True only if the channel of the request uses TLS.
+    public var usesTLS: Bool
 
-    public init(hostname: String, headers: HPACKHeaders, path: String? = nil) {
+    public init(hostname: String, headers: HPACKHeaders, path: String? = nil, usesTLS: Bool = true) {
         self.hostname = hostname
         self.headers = headers
         self.path = path
+        self.usesTLS = usesTLS
+    }
+
+    /// The URL that the package gives the SDK: "https://<host>" if the channel uses TLS, otherwise
+    /// "http://<host>". A scheme or path in the hostname is not used.
+    var url: String {
+        var authority = Substring(hostname)
+        if let range = authority.range(of: "://") {
+            authority = authority[range.upperBound...]
+        }
+        if let slash = authority.firstIndex(of: "/") {
+            authority = authority[..<slash]
+        }
+        return (usesTLS ? "https://" : "http://") + authority
     }
 }
 
@@ -241,20 +257,8 @@ public extension ApproovServiceMutator {
 
     func handleInterceptorShouldProcessRequest(_ request: ApproovRequest) throws -> Bool {
         // gRPC has no natural request URL at the interceptor layer, so exclusion regexes are
-        // matched against the request URL string we can reconstruct: the path if present is
-        // appended to "https://<hostname>", otherwise the hostname (normalized with https:// scheme if missing) is used.
-        let hostname = request.hostname
-        let lowerHostname = hostname.lowercased()
-        let baseHostname = lowerHostname.hasPrefix("http://") || lowerHostname.hasPrefix("https://")
-            ? hostname
-            : "https://" + hostname
-
-        let urlString: String
-        if let path = request.path, !path.isEmpty {
-            urlString = baseHostname + path
-        } else {
-            urlString = baseHostname
-        }
+        // matched against the URL that the package gives the SDK, followed by the path if present.
+        let urlString = request.url + (request.path ?? "")
         let urlStringRange = NSRange(urlString.startIndex..<urlString.endIndex, in: urlString)
         for (_, regex) in ApproovService.getExclusionURLRegexs() {
             if regex.firstMatch(in: urlString, options: [], range: urlStringRange) != nil {

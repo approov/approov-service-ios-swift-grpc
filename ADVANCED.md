@@ -13,8 +13,9 @@ What the interceptor adds to a call depends on the kind of host and on the resul
 | a host not added to Approov | `UNKNOWN_URL` | nothing |
 | one of your API domains | a failure status | depends on the [service mutator](#what-happens-by-default) |
 | a host not added to Approov | a failure status | nothing |
+| one of your API domains, on a channel without TLS | `BAD_URL` | nothing. Under `.CLOSE_FAILURE` the call fails. |
 
-A call that goes ahead after a failed token fetch carries an empty token header, or the [status name](#sending-the-status-in-the-token-header). It carries the trace header when the SDK gives a trace ID, and no secure strings. A host is one of your API domains when it is in the pins of your account. The match ignores case and a trailing dot.
+A call that goes ahead after a failed token fetch carries an empty token header, or the [status name](#sending-the-status-in-the-token-header). It carries the trace header when the SDK gives a trace ID, and no secure strings. A host is one of your API domains when it is in the pins of your account. The match ignores case and a trailing dot. The interceptor gives the SDK the URL `https://<host>` for a channel with TLS (`usesTLS: true`) and `http://<host>` for a channel without TLS. `makeInterceptor()` on an `ApproovClientConnection` builder gives an interceptor for its channel.
 
 ## What happens by default
 
@@ -110,7 +111,7 @@ When a call carries the binding header, the token is bound to a hash of its valu
 ApproovService.addSubstitutionHeader(header: "Api-Key", prefix: nil)
 ```
 
-The interceptor uses the header value, after any prefix, as a secure string key and puts the secure string in its place. It does this only for calls to your API domains, token-protected or secrets-only, after a token fetch with `SUCCESS` or `UNPROTECTED_URL`. Use a TLS channel for these domains, because the interceptor cannot see the channel scheme.
+The interceptor uses the header value, after any prefix, as a secure string key and puts the secure string in its place. It does this only for calls to your API domains, token-protected or secrets-only, after a token fetch with `SUCCESS` or `UNPROTECTED_URL`.
 
 If the secure string fetch fails, the status name replaces the key, such as `Api-Key: REJECTED`. The call is not failed, so a backend that checks the value must expect this. A value that is not a secure string key (`UNKNOWN_KEY`) stays as your app wrote it.
 
