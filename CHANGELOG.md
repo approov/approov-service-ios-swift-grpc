@@ -45,6 +45,7 @@ Changes since 3.5.4. Entries marked **Breaking** need a source change.
 ### Fixed
 - Calls in flight at the same time with different binding header values each receive a token bound to their own value.
 - The signed target URI and authority are in lowercase and leave out an explicit default port (`:443`).
+- An IPv6 address without brackets, such as `::1`, gets brackets in the URL that the package gives the SDK and in the signed authority. The package does not read a port from it.
 - A TLS handshake whose trust evaluation fails now fails instead of waiting.
 
 ## [3.5.4] - 2026-11-29

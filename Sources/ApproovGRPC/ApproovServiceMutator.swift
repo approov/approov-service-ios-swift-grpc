@@ -49,7 +49,8 @@ public struct ApproovRequest {
     }
 
     /// The host, and the port when it is not the default port of the scheme (443 with TLS, 80 without). A scheme
-    /// or path in the hostname is not used. The port parameter replaces a port in the hostname.
+    /// or path in the hostname is not used. The port parameter replaces a port in the hostname. A hostname with
+    /// more than one ":" and no brackets is an IPv6 address: it gets brackets and has no port.
     var authority: String {
         var host = Substring(hostname)
         if let range = host.range(of: "://") {
@@ -57,6 +58,9 @@ public struct ApproovRequest {
         }
         if let slash = host.firstIndex(of: "/") {
             host = host[..<slash]
+        }
+        if !host.hasPrefix("["), host.filter({ $0 == ":" }).count > 1 {
+            host = Substring("[\(host)]")
         }
         var hostPort: Int?
         let hostEnd = host.hasPrefix("[") ? host.firstIndex(of: "]").map { host.index(after: $0) } : host.startIndex

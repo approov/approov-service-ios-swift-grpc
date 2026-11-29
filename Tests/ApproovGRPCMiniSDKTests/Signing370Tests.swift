@@ -231,6 +231,19 @@ final class Signing370Tests: XCTestCase {
         XCTAssertEqual(provider("[::1]:443", port: nil).getAuthority(), "[::1]")
     }
 
+    func testIPv6HostWithoutBracketsGetsBracketsInTheAuthority() {
+        func provider(_ hostname: String, port: Int?) -> ApproovGRPCComponentProvider {
+            return ApproovGRPCComponentProvider(request: ApproovRequest(hostname: hostname, headers: [:], path: path,
+                                                                        port: port, usesTLS: true))
+        }
+        XCTAssertEqual(provider("::1", port: 8443).getAuthority(), "[::1]:8443")
+        XCTAssertEqual(provider("::1", port: nil).getAuthority(), "[::1]")
+        XCTAssertEqual(provider("::1", port: 443).getAuthority(), "[::1]")
+        XCTAssertEqual(provider("2001:db8::1", port: 8443).getAuthority(), "[2001:db8::1]:8443")
+        XCTAssertEqual(provider("2001:db8::1", port: nil).getAuthority(), "[2001:db8::1]")
+        XCTAssertEqual(provider("::1", port: 8443).getTargetUri(), "https://[::1]:8443/echo.Echo/Get")
+    }
+
     func testHostFactoryMatchesTheNormalisedHost() throws {
         let accountOnly = ApproovDefaultMessageSigning.generateDefaultSignatureParametersFactory().setUseAccountMessageSigning()
         let signing = ApproovDefaultMessageSigning()
