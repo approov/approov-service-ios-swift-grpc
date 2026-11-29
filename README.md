@@ -80,7 +80,7 @@ import ApproovGRPC
 import GRPC
 
 let channel = ApproovClientConnection.usingTLSBackedByNIOSSL(on: group)
-    .connect(host: hostname, port: 443)
+    .connect(host: hostname, port: port)
 ```
 
 Then give each protected call an `ApproovClientInterceptor` through the interceptor factory that `protoc` generated for your service. Types that start with `Your_` are generated:
@@ -88,9 +88,11 @@ Then give each protected call an `ApproovClientInterceptor` through the intercep
 ```swift
 class ClientInterceptorFactory: Your_YourClientInterceptorFactoryProtocol {
     let hostname: String
+    let port: Int
 
-    init(hostname: String) {
+    init(hostname: String, port: Int) {
         self.hostname = hostname
+        self.port = port
     }
 
     func makeUnprotectedInterceptors() -> [ClientInterceptor<Your_UnprotectedRequest, Your_UnprotectedReply>] {
@@ -98,14 +100,14 @@ class ClientInterceptorFactory: Your_YourClientInterceptorFactoryProtocol {
     }
 
     func makeProtectedInterceptors() -> [ClientInterceptor<Your_ProtectedRequest, Your_ProtectedReply>] {
-        return [ApproovClientInterceptor<Your_ProtectedRequest, Your_ProtectedReply>(hostname: hostname, usesTLS: true)]
+        return [ApproovClientInterceptor<Your_ProtectedRequest, Your_ProtectedReply>(hostname: hostname, port: port, usesTLS: true)]
     }
 }
 
-let client = Your_YourClient(channel: channel, interceptors: ClientInterceptorFactory(hostname: hostname))
+let client = Your_YourClient(channel: channel, interceptors: ClientInterceptorFactory(hostname: hostname, port: port))
 ```
 
-Pass the bare host name, the same value that you give to `connect(host:port:)`, and `usesTLS: true` because the channel uses TLS. On a channel without TLS, the package makes no Approov change to a call. The interceptor adds the token header to the call metadata and can substitute [secure strings](ADVANCED.md#secure-strings).
+Pass the bare host name and the port, the same values that you give to `connect(host:port:)`, and `usesTLS: true` because the channel uses TLS. On a channel without TLS, the package makes no Approov change to a call. The interceptor adds the token header to the call metadata and can substitute [secure strings](ADVANCED.md#secure-strings).
 
 ## CUSTOMIZING THE BEHAVIOUR
 

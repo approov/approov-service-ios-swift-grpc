@@ -694,27 +694,10 @@ public class ApproovGRPCComponentProvider: ComponentProvider {
         return "POST"
     }
 
-    /// The authority (host, and port when non-default) with any scheme prefix removed.
-    ///
-    /// The documented integration passes a bare host - `ClientInterceptorFactory(hostname:)`, see
-    /// README.md - but a defensive integrator may pass "https://host", and the exclusion matcher in
-    /// ApproovServiceMutator already tolerates both. These components must agree with it: signing a
-    /// `@target-uri` of "https://https://host/path" would produce a signature base no backend can
-    /// reconstruct, and it is exactly the shape the tests were passing.
+    /// The authority of the request as the SDK URL has it, in lowercase (RFC 9421). It has the port only when
+    /// the port is not the default port of the scheme, and never a scheme from the hostname.
     private var normalizedAuthority: String {
-        var authority = Substring(request.hostname)
-        if let range = authority.range(of: "://") {
-            authority = authority[range.upperBound...]
-        }
-        if let slash = authority.firstIndex(of: "/") {
-            authority = authority[..<slash]
-        }
-        // RFC 9421: the authority is lowercase and leaves out the default port of the scheme.
-        var result = authority.lowercased()
-        if result.hasSuffix(":443") {
-            result.removeLast(4)
-        }
-        return result
+        return request.authority.lowercased()
     }
 
     public func getAuthority() -> String {
@@ -725,12 +708,6 @@ public class ApproovGRPCComponentProvider: ComponentProvider {
         return "https"
     }
 
-    /// NOTE ON PORTS: gRPC endpoints on a port other than 443 are not represented here, because the
-    /// port is supplied to `ApproovClientConnection.Builder.connect(host:port:)` and never reaches
-    /// the interceptor, which is constructed from a hostname alone. For such an endpoint a backend
-    /// that includes the port in its own `@target-uri` will compute a different signature base and
-    /// reject the signature. Carrying the port would require the interceptor to accept one, i.e. a
-    /// public API change; until then, message signing is supported on default-port endpoints.
     public func getTargetUri() -> String {
         return "https://" + normalizedAuthority + (request.path ?? "")
     }

@@ -15,7 +15,7 @@ What the interceptor adds to a call depends on the kind of host and on the resul
 | a host not added to Approov | a failure status | nothing |
 | one of your API domains, on a channel without TLS | `BAD_URL` | nothing. Under `.CLOSE_FAILURE` the call fails. |
 
-A call that goes ahead after a failed token fetch carries an empty token header, or the [status name](#sending-the-status-in-the-token-header). It carries the trace header when the SDK gives a trace ID, and no secure strings. A host is one of your API domains when it is in the pins of your account. The match ignores case and a trailing dot. The interceptor gives the SDK the URL `https://<host>` for a channel with TLS (`usesTLS: true`) and `http://<host>` for a channel without TLS. `makeInterceptor()` on an `ApproovClientConnection` builder gives an interceptor for its channel.
+A call that goes ahead after a failed token fetch carries an empty token header, or the [status name](#sending-the-status-in-the-token-header). It carries the trace header when the SDK gives a trace ID, and no secure strings. A host is one of your API domains when it is in the pins of your account. The match ignores case and a trailing dot. The interceptor gives the SDK the URL `https://<host>` for a channel with TLS (`usesTLS: true`) and `http://<host>` for a channel without TLS. The URL has the port only when it is not the default port of the scheme. `makeInterceptor()` on an `ApproovClientConnection` builder gives an interceptor for its channel.
 
 ## What happens by default
 
@@ -72,7 +72,7 @@ let factory = ApproovDefaultMessageSigning.generateDefaultSignatureParametersFac
 ApproovService.setServiceMutator(ApproovDefaultMessageSigning().setDefaultFactory(factory))
 ```
 
-A signer without a factory signs nothing. `putHostFactory(hostName:factory:)` sets a factory for one host. The `created` and `expires` times come from [getServerAdjustedCurrentTimeMS](REFERENCE.md#getserveradjustedcurrenttimems), which follows the Approov servers' clock after the first attestation. The signed target URI and authority are in lowercase and leave out the default port `:443`.
+A signer without a factory signs nothing. `putHostFactory(hostName:factory:)` sets a factory for one host. The `created` and `expires` times come from [getServerAdjustedCurrentTimeMS](REFERENCE.md#getserveradjustedcurrenttimems), which follows the Approov servers' clock after the first attestation. The signed target URI and authority are in lowercase. They have the port of the interceptor only when it is not `443`.
 
 Signing fails open. If the package cannot produce one signature, the call goes ahead with the other one, or unsigned. The package logs a missing signature as a warning once per process. It logs a call sent unsigned as an error once per process, and later occurrences at `.debug`. Only an unsupported signature algorithm fails the call.
 
@@ -135,7 +135,6 @@ A channel from `ApproovClientConnection` checks each TLS handshake in two steps.
 
 * **No body digest.** The interceptor sees only the call metadata, so the signatures never cover a body.
 * **No redirects.** gRPC does not follow redirects.
-* **No port in the signed target URI.** The port that you give to `connect(host:port:)` does not reach the interceptor. Message signing therefore suits endpoints on the default port `443`.
 
 ## Service mutators
 

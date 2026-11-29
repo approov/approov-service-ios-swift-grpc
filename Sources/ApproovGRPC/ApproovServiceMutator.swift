@@ -22,34 +22,52 @@ import NIOHPACK
  * ApproovRequest stores information about a gRPC request being processed for Approov.
  *
  * gRPC requests carry no URL, query string or body at the interceptor layer. Only the target
- * hostname, the RPC path, the metadata `HPACKHeaders` and whether the channel uses TLS are
- * available.
+ * hostname and port, the RPC path, the metadata `HPACKHeaders` and whether the channel uses TLS
+ * are available.
  */
 public struct ApproovRequest {
     public var hostname: String
     public var headers: HPACKHeaders
     public var path: String?
+    /// The port of the channel, or nil for the default port of the scheme.
+    public var port: Int?
     /// True only if the channel of the request uses TLS.
     public var usesTLS: Bool
 
-    public init(hostname: String, headers: HPACKHeaders, path: String? = nil, usesTLS: Bool = true) {
+    public init(hostname: String, headers: HPACKHeaders, path: String? = nil, port: Int? = nil, usesTLS: Bool = true) {
         self.hostname = hostname
         self.headers = headers
         self.path = path
+        self.port = port
         self.usesTLS = usesTLS
     }
 
-    /// The URL that the package gives the SDK: "https://<host>" if the channel uses TLS, otherwise
-    /// "http://<host>". A scheme or path in the hostname is not used.
+    /// The URL that the package gives the SDK: "https://<authority>" if the channel uses TLS, otherwise
+    /// "http://<authority>".
     var url: String {
-        var authority = Substring(hostname)
-        if let range = authority.range(of: "://") {
-            authority = authority[range.upperBound...]
-        }
-        if let slash = authority.firstIndex(of: "/") {
-            authority = authority[..<slash]
-        }
         return (usesTLS ? "https://" : "http://") + authority
+    }
+
+    /// The host, and the port when it is not the default port of the scheme (443 with TLS, 80 without). A scheme
+    /// or path in the hostname is not used. The port parameter replaces a port in the hostname.
+    var authority: String {
+        var host = Substring(hostname)
+        if let range = host.range(of: "://") {
+            host = host[range.upperBound...]
+        }
+        if let slash = host.firstIndex(of: "/") {
+            host = host[..<slash]
+        }
+        var hostPort: Int?
+        let hostEnd = host.hasPrefix("[") ? host.firstIndex(of: "]").map { host.index(after: $0) } : host.startIndex
+        if let hostEnd, let colon = host[hostEnd...].lastIndex(of: ":") {
+            hostPort = Int(host[host.index(after: colon)...])
+            host = host[..<colon]
+        }
+        guard let port = port ?? hostPort, port != (usesTLS ? 443 : 80) else {
+            return String(host)
+        }
+        return "\(host):\(port)"
     }
 }
 

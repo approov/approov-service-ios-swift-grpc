@@ -182,4 +182,44 @@ final class Interceptor370Tests: XCTestCase {
         XCTAssertEqual(interceptor.hostname, targetHost)
         XCTAssertTrue(interceptor.usesTLS)
     }
+
+    // MARK: - Port
+
+    func testTheSDKURLCarriesAPortThatIsNotTheDefault() throws {
+        let recording = RecordingMutator(ApproovAlwaysProceedMutator.ALWAYS_PROCEED)
+        ApproovService.setServiceMutator(recording)
+        _ = try call(ApproovClientInterceptor(hostname: targetHost, port: 8443, usesTLS: true))
+        _ = try call(ApproovClientInterceptor(hostname: targetHost, port: 443, usesTLS: true))
+        _ = try call(ApproovClientInterceptor(hostname: targetHost, port: 8080, usesTLS: false))
+        _ = try call(ApproovClientInterceptor(hostname: targetHost, port: 80, usesTLS: false))
+        XCTAssertEqual(recording.urls, ["https://\(targetHost):8443", "https://\(targetHost)",
+                                        "http://\(targetHost):8080", "http://\(targetHost)"])
+    }
+
+    func testSignedTargetURICarriesAPortThatIsNotTheDefault() throws {
+        var bases: [String] = []
+        let factory = ApproovDefaultMessageSigning.generateDefaultSignatureParametersFactory().setUseAccountMessageSigning()
+        let signing = ApproovDefaultMessageSigning().setDefaultFactory(factory)
+            .setAccountMessageSignatureProviderForTesting { base in
+                bases.append(base)
+                return "AAAA"
+            }
+        ApproovService.setServiceMutator(signing)
+        let result = try call(ApproovClientInterceptor(hostname: targetHost, port: 8443, usesTLS: true))
+        XCTAssertNotNil(result.metadata?.first(name: "Signature"))
+        _ = try call(ApproovClientInterceptor(hostname: targetHost, port: 443, usesTLS: true))
+        XCTAssertEqual(bases.count, 2, "\(bases)")
+        XCTAssertTrue(bases.first?.contains("\"@target-uri\": https://\(targetHost):8443\(path)\n") ?? false, "\(bases)")
+        XCTAssertTrue(bases.last?.contains("\"@target-uri\": https://\(targetHost)\(path)\n") ?? false, "443 is left out: \(bases)")
+    }
+
+    func testTLSBuilderInterceptorTakesThePortOfTheChannel() throws {
+        let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+        defer { try? group.syncShutdownGracefully() }
+        let builder = ApproovClientConnection.usingTLSBackedByNIOSSL(on: group)
+        let connection = builder.connect(host: targetHost, port: 8443)
+        defer { try? connection.close().wait() }
+        let interceptor: ApproovClientInterceptor<InterceptorTestPayload, InterceptorTestPayload> = builder.makeInterceptor()
+        XCTAssertEqual(interceptor.port, 8443)
+    }
 }

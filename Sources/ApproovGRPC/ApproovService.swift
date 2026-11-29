@@ -496,13 +496,14 @@ public class ApproovService {
      * Note this is a blocking function and must not be called from the UI thread!
      *
      * @param headers is the collection of headers to be updated
+     * @param port is the port of the channel, or nil for the default port of the scheme
      * @param usesTLS is true only if the channel uses TLS. A channel without TLS gets no Approov change.
      * @return headers passed in, or modified by adding an Approov token header and new header values if required
      * @throws ApproovError if it is not possible to obtain secure strings for substitution
      */
     public static func updateRequestHeaders(headers: HPACKHeaders, hostname: String, path: String? = nil,
-                                            usesTLS: Bool = true) throws -> HPACKHeaders {
-        let request = ApproovRequest(hostname: hostname, headers: headers, path: path, usesTLS: usesTLS)
+                                            port: Int? = nil, usesTLS: Bool = true) throws -> HPACKHeaders {
+        let request = ApproovRequest(hostname: hostname, headers: headers, path: path, port: port, usesTLS: usesTLS)
         let response = updateRequestWithApproov(request: request)
         if let error = response.error {
             throw error
@@ -797,7 +798,7 @@ public class ApproovService {
      * exclusion regex are forwarded by the interceptor without Approov request mutation.
      *
      * gRPC has no natural request URL at the interceptor layer, so the regex is matched against
-     * "https://<hostname><path>", or "http://<hostname><path>" for a channel without TLS. This is a
+     * "https://<host>[:<port>]<path>", or "http://<host>[:<port>]<path>" for a channel without TLS. This is a
      * limitation of the gRPC adaptation compared to URL-based service layers.
      */
     public static func addExclusionURLRegex(urlRegex: String) {

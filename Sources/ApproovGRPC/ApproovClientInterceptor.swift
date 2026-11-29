@@ -28,6 +28,9 @@ public class ApproovClientInterceptor<Request, Reply>: ClientInterceptor<Request
     // hostname/domain for which to add an Approov token to every GRPC request
     let hostname: String
 
+    // port of the channel, or nil for the default port of the scheme
+    let port: Int?
+
     // true only if the channel uses TLS
     let usesTLS: Bool
 
@@ -35,16 +38,19 @@ public class ApproovClientInterceptor<Request, Reply>: ClientInterceptor<Request
     ///
     /// - Parameters:
     ///   - hostname: the host name that you give to `connect(host:port:)`.
+    ///   - port: the port that you give to `connect(host:port:)`. The SDK URL and the signed target URI leave
+    ///     out the default port of the scheme (443 with TLS, 80 without). Nil means the default port.
     ///   - usesTLS: true only if the channel uses TLS. The SDK gets "https://<host>" for a channel with TLS
     ///     and "http://<host>" for a channel without TLS. A channel without TLS gets no Approov change.
-    public init(hostname: String, usesTLS: Bool) {
+    public init(hostname: String, port: Int? = nil, usesTLS: Bool) {
         self.hostname = hostname
+        self.port = port
         self.usesTLS = usesTLS
     }
 
-    @available(*, unavailable, message: "Use init(hostname:usesTLS:)")
+    @available(*, unavailable, message: "Use init(hostname:port:usesTLS:)")
     public init(hostname: String) {
-        fatalError("Use init(hostname:usesTLS:)")
+        fatalError("Use init(hostname:port:usesTLS:)")
     }
 
     public override func send(
@@ -59,7 +65,7 @@ public class ApproovClientInterceptor<Request, Reply>: ClientInterceptor<Request
                 // context.path is the RPC path (e.g. "/package.Service/Method") and is passed through
                 // so message signing can include the @path / @target-uri derived components.
                 headers = try ApproovService.updateRequestHeaders(headers: headers, hostname: hostname, path: context.path,
-                                                                  usesTLS: usesTLS)
+                                                                  port: port, usesTLS: usesTLS)
                 // Forward the request part to the next interceptor.
                 context.send(.metadata(headers), promise: promise)
             } catch {

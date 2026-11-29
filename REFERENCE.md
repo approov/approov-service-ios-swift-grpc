@@ -87,7 +87,7 @@ ApproovService.setServiceMutator(.ALWAYS_PROCEED)   // or nil to reset
 ```
 
 ### addExclusionURLRegex(urlRegex:) / removeExclusionURLRegex(urlRegex:)
-Adds or removes a regular expression. The interceptor matches it against `https://<hostname><path>`, or `http://<hostname><path>` on a channel without TLS, and sends a matching call **without** Approov changes. Note that gRPC pinning still applies to excluded hosts.
+Adds or removes a regular expression. The interceptor matches it against `https://<host>[:<port>]<path>`, or `http://<host>[:<port>]<path>` on a channel without TLS, and sends a matching call **without** Approov changes. Note that gRPC pinning still applies to excluded hosts.
 
 ```swift
 ApproovService.addExclusionURLRegex(urlRegex: ".*/health/.*")
@@ -107,8 +107,8 @@ Sets a development key indicating that the app is a development version.
 ApproovService.setDevKey(devKey: "<dev-key>")
 ```
 
-### updateRequestHeaders(headers:hostname:path:usesTLS:)
-Updates a set of `HPACKHeaders` with Approov protection (token header, optional trace-ID header), secure string substitutions, and any mutator-driven processing (including message signing). This is a synchronous blocking method and must not be called from the UI thread. The optional `path` is the RPC path (e.g. `"/package.Service/Method"`). `ApproovClientInterceptor` supplies it automatically from `context.path` so that message signing can include the `@path` / `@target-uri` components. Set `usesTLS` to `false` for a channel without TLS. The headers then get no Approov change.
+### updateRequestHeaders(headers:hostname:path:port:usesTLS:)
+Updates a set of `HPACKHeaders` with Approov protection (token header, optional trace-ID header), secure string substitutions, and any mutator-driven processing (including message signing). This is a synchronous blocking method and must not be called from the UI thread. The optional `path` is the RPC path (e.g. `"/package.Service/Method"`). `ApproovClientInterceptor` supplies it automatically from `context.path` so that message signing can include the `@path` / `@target-uri` components. Set `port` to the port of the channel when it is not the default port. Set `usesTLS` to `false` for a channel without TLS. The headers then get no Approov change.
 
 ```swift
 let updatedHeaders = try ApproovService.updateRequestHeaders(headers: headers, hostname: "api.example.com")
@@ -272,7 +272,7 @@ let builder = ApproovClientConnection.usingTLSBackedByNIOSSL(on: eventLoopGroup)
 ```
 
 ### makeInterceptor()
-Returns an `ApproovClientInterceptor` for the channel that `connect(host:port:)` made on this builder, with `usesTLS: true`. Call `connect(host:port:)` first.
+Returns an `ApproovClientInterceptor` for the host and port that `connect(host:port:)` used on this builder, with `usesTLS: true`. Call `connect(host:port:)` first.
 
 ```swift
 let channel = builder.connect(host: "api.example.com", port: 443)
@@ -283,8 +283,8 @@ let interceptor: ApproovClientInterceptor<Request, Reply> = builder.makeIntercep
 
 ## ApproovClientInterceptor
 
-An interceptor that automatically mutates request metadata to inject Approov tokens, emit the trace-ID header, perform secure string substitutions, and apply any configured message signing. It forwards the RPC path (`context.path`) into request processing so message signing can include the `@path` / `@target-uri` components. Set `usesTLS` to `true` only when the channel uses TLS. On a channel without TLS, the interceptor makes no Approov change.
+An interceptor that automatically mutates request metadata to inject Approov tokens, emit the trace-ID header, perform secure string substitutions, and apply any configured message signing. It forwards the RPC path (`context.path`) into request processing so message signing can include the `@path` / `@target-uri` components. Give the `port` of the channel. A port other than the default port of the scheme goes into the SDK URL and into the signed `@target-uri`. Set `usesTLS` to `true` only when the channel uses TLS. On a channel without TLS, the interceptor makes no Approov change.
 
 ```swift
-let interceptor = ApproovClientInterceptor<Request, Reply>(hostname: "api.example.com", usesTLS: true)
+let interceptor = ApproovClientInterceptor<Request, Reply>(hostname: "api.example.com", port: 8443, usesTLS: true)
 ```

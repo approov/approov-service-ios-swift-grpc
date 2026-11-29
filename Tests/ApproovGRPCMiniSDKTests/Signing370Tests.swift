@@ -219,6 +219,18 @@ final class Signing370Tests: XCTestCase {
         XCTAssertEqual(provider("api.example.com", path: nil).getTargetUri(), "https://api.example.com")
     }
 
+    func testPortParameterIsInTheAuthorityWhenItIsNotTheDefault() {
+        func provider(_ hostname: String, port: Int?) -> ApproovGRPCComponentProvider {
+            return ApproovGRPCComponentProvider(request: ApproovRequest(hostname: hostname, headers: [:], path: path, port: port))
+        }
+        XCTAssertEqual(provider("api.example.com", port: 8443).getTargetUri(), "https://api.example.com:8443/echo.Echo/Get")
+        XCTAssertEqual(provider("API.example.com", port: 8443).getAuthority(), "api.example.com:8443")
+        XCTAssertEqual(provider("api.example.com", port: 443).getTargetUri(), "https://api.example.com/echo.Echo/Get")
+        XCTAssertEqual(provider("api.example.com:9443", port: 8443).getAuthority(), "api.example.com:8443", "the parameter wins")
+        XCTAssertEqual(provider("[::1]", port: 8443).getAuthority(), "[::1]:8443")
+        XCTAssertEqual(provider("[::1]:443", port: nil).getAuthority(), "[::1]")
+    }
+
     func testHostFactoryMatchesTheNormalisedHost() throws {
         let accountOnly = ApproovDefaultMessageSigning.generateDefaultSignatureParametersFactory().setUseAccountMessageSigning()
         let signing = ApproovDefaultMessageSigning()

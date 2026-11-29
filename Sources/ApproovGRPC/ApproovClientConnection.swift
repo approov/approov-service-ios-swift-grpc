@@ -124,6 +124,9 @@ extension ApproovClientConnection {
         // Name of the remote host of the connection
         private var hostname: String?
 
+        // Port of the remote host of the connection
+        private var port: Int?
+
         /// Connect to `host` on `port`.
         public func connect(host: String, port: Int) -> ClientConnection {
             let securityFrameworkValidator = SecurityFrameworkValidator(trustRoots: .default, additionalTrustRoots: [], hostname: host)
@@ -135,6 +138,7 @@ extension ApproovClientConnection {
             }
             delegate.withTLSCustomVerificationCallback(pinningVerifier.verifyPinning)
             hostname = host
+            self.port = port
             return delegate.connect(host: host, port: port)
         }
 
@@ -143,14 +147,15 @@ extension ApproovClientConnection {
             return connect(host: host, port: 443)
         }
 
-        /// Returns an interceptor for the channel that `connect(host:port:)` made. The channel uses TLS.
+        /// Returns an interceptor for the host and port of the channel that `connect(host:port:)` made. The channel
+        /// uses TLS.
         ///
         /// - Precondition: `connect(host:port:)` was called on this builder.
         public func makeInterceptor<Request, Reply>() -> ApproovClientInterceptor<Request, Reply> {
             guard let hostname else {
                 preconditionFailure("ApproovClientConnection.Builder: call connect(host:port:) before makeInterceptor()")
             }
-            return ApproovClientInterceptor<Request, Reply>(hostname: hostname, usesTLS: true)
+            return ApproovClientInterceptor<Request, Reply>(hostname: hostname, port: port, usesTLS: true)
         }
 
     }
