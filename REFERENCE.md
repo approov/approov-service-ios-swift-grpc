@@ -23,7 +23,7 @@ Initializes the SDK with the config obtained using `approov sdk -getConfigString
 try ApproovService.initialize(config: "<config-string>")
 ```
 
-An optional `comment` parameter is forwarded directly to the native SDK. The `comment` should be `nil` unless you are performing an explicit SDK reinitialization (e.g. `"options:no-install-key"` or `"reinit"`).
+The optional `comment` parameter is passed to the native SDK unchanged.
 
 ```swift
 try ApproovService.initialize(config: "<config-string>", comment: "options:no-install-key")

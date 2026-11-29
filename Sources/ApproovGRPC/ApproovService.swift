@@ -309,7 +309,7 @@ public class ApproovService {
     }
 
     /** Initialization configuration string used for the current initialization. This is committed
-     * on every successful init (including same-config reinit and bypass→protected upgrade) so the
+     * on every successful init (including a repeat of the same config and the upgrade from bypass to protected) so the
      * service-layer state reflects the most recently accepted configuration. */
     private static var _approovConfigString: String?
 
