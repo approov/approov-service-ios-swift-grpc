@@ -687,6 +687,11 @@ public class ApproovService {
         return response
     }
 
+    /** The rejection reasons for a log line, when the SDK gives them, otherwise nothing. */
+    private static func reasonsField(_ result: ApproovTokenFetchResult) -> String {
+        return result.rejectionReasons.isEmpty ? "" : ", reasons: \(result.rejectionReasons)"
+    }
+
     /**
      * Substitutes the secure string headers of a request. SUCCESS puts the secure string in place of the key,
      * UNKNOWN_KEY leaves the value as the app wrote it, and any other status replaces the key with the status name.
@@ -701,7 +706,7 @@ public class ApproovService {
             let key = String(value.dropFirst(prefix.count))
             let result = Approov.fetchSecureStringAndWait(key, nil)
             recordLastARC(result)
-            log(.debug, "ApproovService: header substitution: \(header), \(statusName(result.status)), ARC: \(result.arc)")
+            log(.debug, "ApproovService: header substitution: \(header), \(statusName(result.status)), ARC: \(result.arc)\(reasonsField(result))")
             let accepted = try mutator.handleInterceptorHeaderSubstitutionResult(result, header: header)
             if result.status == .success {
                 guard accepted, let secret = result.secureString else {

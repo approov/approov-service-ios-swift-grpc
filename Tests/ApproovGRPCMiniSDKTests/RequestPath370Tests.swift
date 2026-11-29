@@ -227,6 +227,25 @@ final class RequestPath370Tests: XCTestCase {
         }
     }
 
+    func testSecureStringLogLineShowsTheRejectionReasons() throws {
+        try secureStringScenario()
+        let headers: HPACKHeaders = ["Api-Key": "Bearer header-key"]
+        let lines = captureLogs(level: .debug) {
+            setDirective(#"""
+                { "operation": "fetchSecureString",
+                  "response": { "status": "REJECTED", "arc": "SUBSTARC", "rejectionReasons": "reason-a,reason-b" } }
+                """#)
+            _ = decide(targetURLString, headers: headers)
+            _ = decide(targetURLString, headers: headers)
+        }
+        let substitution = lines.filter { $0.1.contains("header substitution: Api-Key") }
+        XCTAssertEqual(substitution.count, 2, "\(lines.map { $0.1 })")
+        XCTAssertEqual(substitution.first?.0, .debug)
+        XCTAssertTrue(substitution.first?.1.hasSuffix("REJECTED, ARC: SUBSTARC, reasons: reason-a,reason-b") == true,
+                      "\(substitution.map { $0.1 })")
+        XCTAssertFalse(substitution.last?.1.contains("reasons:") == true, "no reasons, no reasons field")
+    }
+
     func testNoSecureStringWithoutAProtectedChannel() throws {
         try secureStringScenario()
         let headers: HPACKHeaders = ["Api-Key": "Bearer header-key"]

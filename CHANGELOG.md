@@ -18,6 +18,7 @@ Changes since 3.5.4. Entries marked **Breaking** need a source change.
 - Error messages name the status as the SDK does, such as `REJECTED` or `NO_NETWORK`.
 - `getLastARC()` returns the ARC of the last fetch the package made and makes no fetch of its own.
 - Every log line follows `setLoggingLevel`, and the loggable token is logged at `DEBUG` only.
+- The log line of a secure string fetch shows the rejection reasons when the SDK gives them.
 - Pins are matched to a host regardless of case and a trailing dot, against the certificate chain that trust evaluation built. A domain with no pins and no Managed Trust Roots connects on OS trust with one warning. See [pin checking](ADVANCED.md#pin-checking).
 - A message signature is made for each selected algorithm. A missing install or account signature is logged as a warning once per process, and a call sent unsigned as an error once per process. Later occurrences are logged at debug level.
 - Message signatures take their `created` and `expires` times from `getServerAdjustedCurrentTimeMS()`.
