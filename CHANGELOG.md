@@ -41,7 +41,7 @@ Changes since 3.5.4. Entries marked **Breaking** need a source change.
 - The signed target URI and authority are in lowercase and leave out an explicit default port (`:443`).
 - A TLS handshake whose trust evaluation fails now fails instead of waiting.
 
-## [3.5.4] - 2026-06-14
+## [3.5.4] - 2026-11-29
 
 ### Added
 - **`ApproovServiceMutator`** — a request-mutator / decision-override system that lets callers customize the per-status fail-closed behaviour, the Approov token header value, header substitution, and post-processing of a request. `setServiceMutator(_:)` / `getServiceMutator()` install and read the active mutator (pass `nil` to restore the default). The default mutator is fail-closed for all fetch statuses except, per operation: `SUCCESS` everywhere; `NO_APPROOV_SERVICE` / `UNKNOWN_URL` / `UNPROTECTED_URL` on the **token fetch**, where proceeding without a token is a coherent degraded state; and `UNKNOWN_KEY` on the **secure-string** operations, where the key is simply not defined for the account. `NO_APPROOV_SERVICE` is deliberately *not* an exception on secure-string substitution: with no secret resolvable the only alternative to failing is sending the lookup key as the credential, so it fails closed.
@@ -52,7 +52,7 @@ Changes since 3.5.4. Entries marked **Breaking** need a source change.
 
 ### Changed
 - Decoupled `approov-ios-sdk` as a direct Swift Package Manager package dependency instead of using a local binary target, removing the need for a SHA256 checksum and preventing target conflicts when using multiple Approov service layers.
-- Modified `ApproovService.initialize(config:comment:)` to accept and forward the optional `comment` parameter to the native SDK, for initialization options.
+- Modified `ApproovService.initialize(config:comment:)` to accept the optional `comment` parameter and pass it to the native SDK unchanged.
 - Updated `initialize` error handling to catch and ignore Swift-bridged `Foundation._GenericObjCError` exceptions from native SDK same-config re-initialization.
 - Modified `setInstallAttributes` to invoke `Approov.setInstallAttrsInToken(attrs)` on the platform SDK.
 - Request processing now routes through the active `ApproovServiceMutator` (token decision, header substitution, processed-request hook). Network-failure handling follows the default mutator and `setUseApproovStatusIfNoToken` rather than `proceedOnNetworkFail`.
