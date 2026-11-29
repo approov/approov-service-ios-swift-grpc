@@ -43,7 +43,7 @@ With `ApproovService.setUseApproovStatusIfNoToken(shouldUse: true)`, a call that
 
 ### Errors your app can see
 
-grpc-swift does not give the interceptor a way to report an error to the caller. When the package fails a call, it logs the error at `.error` and cancels the RPC, so your app sees a cancelled call. The error and any ARC are in the log line `ApproovService: request rejected before send for <host>: <error>`.
+When the package fails a call, it sends nothing and ends the call with the status `UNAVAILABLE`. The status message tells the error, and the status `cause` is the `ApproovError`. The package also logs the message at `.error`.
 
 `ApproovService.updateRequestHeaders(headers:hostname:path:)` and the direct methods, such as `fetchToken(url:)`, throw an `ApproovError`. An error that your own mutator throws reaches your app unchanged if it is an `ApproovError`. Any other error becomes `ApproovError.permanentError`.
 
@@ -135,7 +135,6 @@ A channel from `ApproovClientConnection` checks each TLS handshake in two steps.
 * **No body digest.** The interceptor sees only the call metadata, so the signatures never cover a body.
 * **No redirects.** gRPC does not follow redirects.
 * **No port in the signed target URI.** The port that you give to `connect(host:port:)` does not reach the interceptor. Message signing therefore suits endpoints on the default port `443`.
-* **No error for the caller.** A failed call reaches your app as a cancelled RPC. See [errors your app can see](#errors-your-app-can-see).
 
 ## Service mutators
 
