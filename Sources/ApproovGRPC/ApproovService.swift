@@ -179,7 +179,7 @@ public class ApproovService {
 
             approovSDKInitialised = true
             if isEnabled {
-                Approov.setUserProperty("approov-service-grpc/dev")
+                Approov.setUserProperty("approov-service-grpc/3.5.4")
             }
         }
     }
