@@ -23,6 +23,7 @@ Changes since 3.5.4. Entries marked **Breaking** need a source change.
 - A message signature is made for each selected algorithm. A missing install or account signature is logged as a warning once per process, and a call sent unsigned as an error once per process. Later occurrences are logged at debug level.
 - Message signatures take their `created` and `expires` times from `getServerAdjustedCurrentTimeMS()`.
 - When the package fails a call, it sends nothing and ends the call with the status `UNAVAILABLE`. The status message tells the error and the status `cause` is the `ApproovError`. See [errors your app can see](ADVANCED.md#errors-your-app-can-see).
+- **Breaking:** `updateRequestHeaders(headers:hostname:path:port:usesTLS:)` and the `ApproovRequest` initializer now require `usesTLS`. Set it to `true` only when the channel uses TLS. With `false`, the package makes no Approov change.
 
 ### Added
 - The `port` parameter of `ApproovClientInterceptor`. A port other than `443` goes into the URL that the package gives the SDK and into the signed `@target-uri`.

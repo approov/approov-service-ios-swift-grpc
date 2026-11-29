@@ -62,7 +62,7 @@ final class RequestPath370Tests: XCTestCase {
             setDirective(#"{ "operation": "fetchSecureString", "response": { "status": "\#(secureStringStatus)" } }"#)
         }
         return ApproovService.updateRequestWithApproov(request: ApproovRequest(
-            hostname: hostname, headers: headers, path: "/echo.Echo/Get"))
+            hostname: hostname, headers: headers, path: "/echo.Echo/Get", usesTLS: true))
     }
 
     private func captureLogs(level: ApproovLogLevel, _ body: () throws -> Void) rethrows -> [(ApproovLogLevel, String)] {
@@ -278,7 +278,7 @@ final class RequestPath370Tests: XCTestCase {
             var tokens = [String?](repeating: nil, count: count)
             DispatchQueue.concurrentPerform(iterations: count) { index in
                 let request = ApproovRequest(hostname: targetURLString,
-                                             headers: ["Authorization": "Bearer value-\(round)-\(index)"])
+                                             headers: ["Authorization": "Bearer value-\(round)-\(index)"], usesTLS: true)
                 let token = ApproovService.updateRequestWithApproov(request: request).request.headers.first(name: "Approov-Token")
                 lock.lock()
                 tokens[index] = token
@@ -294,7 +294,7 @@ final class RequestPath370Tests: XCTestCase {
 
     func testTheBindingHeaderIsFoundWithoutRegardToCase() throws {
         ApproovService.bindHeader = "authorization"
-        let request = ApproovRequest(hostname: targetURLString, headers: ["Authorization": "Bearer mixed-case"])
+        let request = ApproovRequest(hostname: targetURLString, headers: ["Authorization": "Bearer mixed-case"], usesTLS: true)
         let token = try XCTUnwrap(ApproovService.updateRequestWithApproov(request: request).request.headers.first(name: "Approov-Token"))
         XCTAssertEqual(decodeJWTBody(token)?["pay"] as? String, sha256Base64("Bearer mixed-case"))
     }

@@ -46,7 +46,7 @@ With `ApproovService.setUseApproovStatusIfNoToken(shouldUse: true)`, a call that
 
 When the package fails a call, it sends nothing and ends the call with the status `UNAVAILABLE`. The status message tells the error, and the status `cause` is the `ApproovError`. The package also logs the message at `.error`.
 
-`ApproovService.updateRequestHeaders(headers:hostname:path:)` and the direct methods, such as `fetchToken(url:)`, throw an `ApproovError`. An error that your own mutator throws reaches your app unchanged if it is an `ApproovError`. Any other error becomes `ApproovError.permanentError`.
+`ApproovService.updateRequestHeaders(headers:hostname:path:port:usesTLS:)` and the direct methods, such as `fetchToken(url:)`, throw an `ApproovError`. An error that your own mutator throws reaches your app unchanged if it is an `ApproovError`. Any other error becomes `ApproovError.permanentError`.
 
 ## Message signing
 

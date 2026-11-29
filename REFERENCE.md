@@ -108,10 +108,10 @@ ApproovService.setDevKey(devKey: "<dev-key>")
 ```
 
 ### updateRequestHeaders(headers:hostname:path:port:usesTLS:)
-Updates a set of `HPACKHeaders` with Approov protection (token header, optional trace-ID header), secure string substitutions, and any mutator-driven processing (including message signing). This is a synchronous blocking method and must not be called from the UI thread. The optional `path` is the RPC path (e.g. `"/package.Service/Method"`). `ApproovClientInterceptor` supplies it automatically from `context.path` so that message signing can include the `@path` / `@target-uri` components. Set `port` to the port of the channel when it is not the default port. Set `usesTLS` to `false` for a channel without TLS. The headers then get no Approov change.
+Updates a set of `HPACKHeaders` with Approov protection (token header, optional trace-ID header), secure string substitutions, and any mutator-driven processing (including message signing). This is a synchronous blocking method and must not be called from the UI thread. The optional `path` is the RPC path (e.g. `"/package.Service/Method"`). `ApproovClientInterceptor` supplies it automatically from `context.path` so that message signing can include the `@path` / `@target-uri` components. Set `port` to the port of the channel when it is not the default port. You must give `usesTLS`. Set it to `true` only when the channel uses TLS. With `false`, the headers get no Approov change.
 
 ```swift
-let updatedHeaders = try ApproovService.updateRequestHeaders(headers: headers, hostname: "api.example.com")
+let updatedHeaders = try ApproovService.updateRequestHeaders(headers: headers, hostname: "api.example.com", usesTLS: true)
 ```
 
 ### addSubstitutionHeader(header:prefix:)
@@ -233,7 +233,7 @@ public protocol ApproovServiceMutator {
 }
 ```
 
-Supporting types: `ApproovRequest` (`hostname`, `headers: HPACKHeaders`, optional `path`), `ApproovUpdateResponse`, `ApproovFetchDecision` (`ShouldProceed` / `ShouldRetry` / `ShouldFail` / `ShouldIgnore`), and `ApproovRequestMutations`. `ApproovServiceMutatorDefault.shared` is deprecated. Use `.DEFAULT`. Note that gRPC has no query-parameter substitution or request body, so those hooks are not present.
+Supporting types: `ApproovRequest` (`hostname`, `headers: HPACKHeaders`, optional `path` and `port`, and the required `usesTLS`), `ApproovUpdateResponse`, `ApproovFetchDecision` (`ShouldProceed` / `ShouldRetry` / `ShouldFail` / `ShouldIgnore`), and `ApproovRequestMutations`. `ApproovServiceMutatorDefault.shared` is deprecated. Use `.DEFAULT`. Note that gRPC has no query-parameter substitution or request body, so those hooks are not present.
 
 ```swift
 ApproovService.setServiceMutator(MyMutator())

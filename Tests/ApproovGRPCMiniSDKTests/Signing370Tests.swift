@@ -54,7 +54,7 @@ final class Signing370Tests: XCTestCase {
                 #"{ "operation": "fetchApproovToken", "response": { "status": "\#(tokenStatus)" } }"#)
         }
         return ApproovService.updateRequestWithApproov(request: ApproovRequest(
-            hostname: hostname, headers: headers, path: path))
+            hostname: hostname, headers: headers, path: path, usesTLS: true))
     }
 
     private func signer(_ configure: (SignatureParametersFactory) -> Void = { _ in }) -> ApproovDefaultMessageSigning {
@@ -94,7 +94,7 @@ final class Signing370Tests: XCTestCase {
     }
 
     private func provider(_ hostname: String, path: String? = "/echo.Echo/Get") -> ApproovGRPCComponentProvider {
-        return ApproovGRPCComponentProvider(request: ApproovRequest(hostname: hostname, headers: [:], path: path))
+        return ApproovGRPCComponentProvider(request: ApproovRequest(hostname: hostname, headers: [:], path: path, usesTLS: true))
     }
 
     // MARK: - Signing states and members
@@ -166,7 +166,7 @@ final class Signing370Tests: XCTestCase {
             }
         }
         ApproovService.setServiceMutator(ApproovDefaultMessageSigning().setDefaultFactory(UnsupportedAlgFactory()))
-        XCTAssertThrowsError(try ApproovService.updateRequestHeaders(headers: [:], hostname: targetURLString, path: path)) { error in
+        XCTAssertThrowsError(try ApproovService.updateRequestHeaders(headers: [:], hostname: targetURLString, path: path, usesTLS: true)) { error in
             guard case let ApproovError.permanentError(message) = error else { return XCTFail("\(error)") }
             XCTAssertTrue(message.contains("Unsupported algorithm identifier: unsupported-alg"), message)
         }
@@ -176,7 +176,7 @@ final class Signing370Tests: XCTestCase {
         // gRPC has no body to digest, so a required digest cannot be produced
         let required = signer { _ = try? $0.setBodyDigestConfig(ApproovDefaultMessageSigning.DIGEST_SHA256, required: true) }
         ApproovService.setServiceMutator(required)
-        XCTAssertThrowsError(try ApproovService.updateRequestHeaders(headers: [:], hostname: targetURLString, path: path)) { error in
+        XCTAssertThrowsError(try ApproovService.updateRequestHeaders(headers: [:], hostname: targetURLString, path: path, usesTLS: true)) { error in
             guard case ApproovError.permanentError = error else { return XCTFail("\(error)") }
         }
         // an optional digest is left out and the request is signed
@@ -221,7 +221,7 @@ final class Signing370Tests: XCTestCase {
 
     func testPortParameterIsInTheAuthorityWhenItIsNotTheDefault() {
         func provider(_ hostname: String, port: Int?) -> ApproovGRPCComponentProvider {
-            return ApproovGRPCComponentProvider(request: ApproovRequest(hostname: hostname, headers: [:], path: path, port: port))
+            return ApproovGRPCComponentProvider(request: ApproovRequest(hostname: hostname, headers: [:], path: path, port: port, usesTLS: true))
         }
         XCTAssertEqual(provider("api.example.com", port: 8443).getTargetUri(), "https://api.example.com:8443/echo.Echo/Get")
         XCTAssertEqual(provider("API.example.com", port: 8443).getAuthority(), "api.example.com:8443")

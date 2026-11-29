@@ -172,6 +172,15 @@ final class Interceptor370Tests: XCTestCase {
         }
     }
 
+    func testHelperWithoutTLSReturnsTheHeadersUnchangedUnderAlwaysProceed() throws {
+        ApproovService.addSubstitutionHeader(header: "Api-Key", prefix: nil)
+        ApproovService.setServiceMutator(ApproovAlwaysProceedMutator.ALWAYS_PROCEED)
+        let headers: HPACKHeaders = ["Api-Key": "header-key"]
+        let updated = try ApproovService.updateRequestHeaders(headers: headers, hostname: targetHost, path: path,
+                                                              usesTLS: false)
+        XCTAssertEqual(updated, headers, "no token, trace header or secure string on a channel without TLS")
+    }
+
     func testTLSBuilderMakesAnInterceptorForItsChannel() throws {
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
         defer { try? group.syncShutdownGracefully() }

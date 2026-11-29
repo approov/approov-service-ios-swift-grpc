@@ -90,7 +90,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         try ApproovService.initialize(config: "", comment: nil)
 
         let headers: HPACKHeaders = [:]
-        let updatedHeaders = try ApproovService.updateRequestHeaders(headers: headers, hostname: targetURLString)
+        let updatedHeaders = try ApproovService.updateRequestHeaders(headers: headers, hostname: targetURLString, usesTLS: true)
 
         XCTAssertNil(updatedHeaders.first(name: "Approov-Token"))
     }
@@ -108,13 +108,13 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         XCTAssertEqual(ApproovService.approovConfigString, "")
 
         let plainHeaders: HPACKHeaders = [:]
-        let plainUpdated = try ApproovService.updateRequestHeaders(headers: plainHeaders, hostname: targetURLString)
+        let plainUpdated = try ApproovService.updateRequestHeaders(headers: plainHeaders, hostname: targetURLString, usesTLS: true)
         XCTAssertNil(plainUpdated.first(name: "Approov-Token"))
 
         try ApproovService.initialize(config: validInitialConfig, comment: nil)
 
         let protectedHeaders: HPACKHeaders = [:]
-        let protectedUpdated = try ApproovService.updateRequestHeaders(headers: protectedHeaders, hostname: targetURLString)
+        let protectedUpdated = try ApproovService.updateRequestHeaders(headers: protectedHeaders, hostname: targetURLString, usesTLS: true)
         XCTAssertNotNil(protectedUpdated.first(name: "Approov-Token"))
     }
 
@@ -148,7 +148,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         headers.add(name: "authorization", value: "Bearer oauth-token")
         headers.add(name: "api-key", value: "header-key")
 
-        let updatedHeaders = try ApproovService.updateRequestHeaders(headers: headers, hostname: targetURLString)
+        let updatedHeaders = try ApproovService.updateRequestHeaders(headers: headers, hostname: targetURLString, usesTLS: true)
 
         let token = updatedHeaders.first(name: "Approov-Token")
         XCTAssertNotNil(token)
@@ -183,7 +183,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         var headers: HPACKHeaders = [:]
         headers.add(name: "api-key", value: "header-key")
 
-        let updated = try ApproovService.updateRequestHeaders(headers: headers, hostname: targetURLString)
+        let updated = try ApproovService.updateRequestHeaders(headers: headers, hostname: targetURLString, usesTLS: true)
         XCTAssertEqual(updated.first(name: "Approov-Token"), "", "the token header is present and empty")
         XCTAssertEqual(updated.first(name: "api-key"), "header-key", "no secure string without a protected channel")
     }
@@ -223,7 +223,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         ApproovService.setServiceMutator(signer)
 
         let updated = try ApproovService.updateRequestHeaders(
-            headers: [:], hostname: targetURLString, path: "/echo.Echo/Get")
+            headers: [:], hostname: targetURLString, path: "/echo.Echo/Get", usesTLS: true)
 
         XCTAssertNotNil(updated.first(name: "Approov-Token"))
         let signature = try XCTUnwrap(updated.first(name: "Signature"))
@@ -247,7 +247,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         ApproovService.setServiceMutator(signer)
 
         let updated = try ApproovService.updateRequestHeaders(
-            headers: [:], hostname: targetURLString, path: "/echo.Echo/Get")
+            headers: [:], hostname: targetURLString, path: "/echo.Echo/Get", usesTLS: true)
 
         XCTAssertNotNil(updated.first(name: "Approov-Token"))
         let signature = try XCTUnwrap(updated.first(name: "Signature"))
@@ -267,7 +267,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         // installed, or if updateRequestHeaders returns its input untouched - the test would prove
         // nothing about "skipped *because* unprotected".
         let protected = try ApproovService.updateRequestHeaders(
-            headers: [:], hostname: targetURLString, path: "/echo.Echo/Get")
+            headers: [:], hostname: targetURLString, path: "/echo.Echo/Get", usesTLS: true)
         XCTAssertNotNil(protected.first(name: "Approov-Token"),
                         "a protected host must still receive a token")
         let protectedSignature = protected.first(name: "Signature")
@@ -281,7 +281,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         // A host that is not in the protected domains yields no Approov token, so there is nothing to
         // sign and no Signature header must be added.
         let updated = try ApproovService.updateRequestHeaders(
-            headers: [:], hostname: "https://unprotected.example.com", path: "/echo.Echo/Get")
+            headers: [:], hostname: "https://unprotected.example.com", path: "/echo.Echo/Get", usesTLS: true)
 
         XCTAssertNil(updated.first(name: "Approov-Token"))
         XCTAssertNil(updated.first(name: "Signature"))
@@ -294,9 +294,9 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         // getTargetUri() returned "https://https://grpc.example.com/echo.Echo/Get" for the shape
         // these very tests pass, producing a signature base no backend could reconstruct.
         let bare = ApproovGRPCComponentProvider(
-            request: ApproovRequest(hostname: targetHost, headers: [:], path: "/echo.Echo/Get"))
+            request: ApproovRequest(hostname: targetHost, headers: [:], path: "/echo.Echo/Get", usesTLS: true))
         let prefixed = ApproovGRPCComponentProvider(
-            request: ApproovRequest(hostname: targetURLString, headers: [:], path: "/echo.Echo/Get"))
+            request: ApproovRequest(hostname: targetURLString, headers: [:], path: "/echo.Echo/Get", usesTLS: true))
 
         XCTAssertEqual(bare.getTargetUri(), "https://grpc.example.com/echo.Echo/Get")
         XCTAssertEqual(prefixed.getTargetUri(), bare.getTargetUri(),
@@ -323,6 +323,6 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
 
         // An unsupported algorithm is one of the two fail-closed cases: the request must be aborted.
         XCTAssertThrowsError(try ApproovService.updateRequestHeaders(
-            headers: [:], hostname: targetURLString, path: "/echo.Echo/Get"))
+            headers: [:], hostname: targetURLString, path: "/echo.Echo/Get", usesTLS: true))
     }
 }

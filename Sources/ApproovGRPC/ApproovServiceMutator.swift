@@ -34,7 +34,7 @@ public struct ApproovRequest {
     /// True only if the channel of the request uses TLS.
     public var usesTLS: Bool
 
-    public init(hostname: String, headers: HPACKHeaders, path: String? = nil, port: Int? = nil, usesTLS: Bool = true) {
+    public init(hostname: String, headers: HPACKHeaders, path: String? = nil, port: Int? = nil, usesTLS: Bool) {
         self.hostname = hostname
         self.headers = headers
         self.path = path

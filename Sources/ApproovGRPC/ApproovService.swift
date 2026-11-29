@@ -502,7 +502,7 @@ public class ApproovService {
      * @throws ApproovError if it is not possible to obtain secure strings for substitution
      */
     public static func updateRequestHeaders(headers: HPACKHeaders, hostname: String, path: String? = nil,
-                                            port: Int? = nil, usesTLS: Bool = true) throws -> HPACKHeaders {
+                                            port: Int? = nil, usesTLS: Bool) throws -> HPACKHeaders {
         let request = ApproovRequest(hostname: hostname, headers: headers, path: path, port: port, usesTLS: usesTLS)
         let response = updateRequestWithApproov(request: request)
         if let error = response.error {
