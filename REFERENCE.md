@@ -228,12 +228,12 @@ public protocol ApproovServiceMutator {
     func handleInterceptorHeaderSubstitutionResult(_ approovResults: ApproovTokenFetchResult, header: String) throws -> Bool
     func handleInterceptorProcessedRequest(_ request: ApproovRequest, changes: ApproovRequestMutations) throws -> ApproovRequest
 
-    // Pinning
+    // Pinning: never called on gRPC, see below
     func handlePinningShouldProcessRequest(hostname: String) -> Bool
 }
 ```
 
-Supporting types: `ApproovRequest` (`hostname`, `headers: HPACKHeaders`, optional `path` and `port`, and the required `usesTLS`), `ApproovUpdateResponse`, `ApproovFetchDecision` (`ShouldProceed` / `ShouldRetry` / `ShouldFail` / `ShouldIgnore`), and `ApproovRequestMutations`. `ApproovServiceMutatorDefault.shared` is deprecated. Use `.DEFAULT`. Note that gRPC has no query-parameter substitution or request body, so those hooks are not present.
+Supporting types: `ApproovRequest` (`hostname`, `headers: HPACKHeaders`, optional `path` and `port`, and the required `usesTLS`), `ApproovUpdateResponse`, `ApproovFetchDecision` (`ShouldProceed` / `ShouldRetry` / `ShouldFail` / `ShouldIgnore`), and `ApproovRequestMutations`. `ApproovServiceMutatorDefault.shared` is deprecated. Use `.DEFAULT`. Note that gRPC has no query-parameter substitution or request body, so those hooks are not present. The package never calls `handlePinningShouldProcessRequest(hostname:)`: pins are checked in the TLS handshake of the channel, which every call on the channel shares, so they cannot change per call. A channel from `ApproovClientConnection` checks the pins of every host that has them. For a connection without pin checking, build the channel with `ClientConnection`.
 
 ```swift
 ApproovService.setServiceMutator(MyMutator())

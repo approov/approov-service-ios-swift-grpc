@@ -121,7 +121,7 @@ If the secure string fetch fails, the status name replaces the key, such as `Api
 ApproovService.addExclusionURLRegex(urlRegex: ".*/grpc.health.v1.Health/.*")
 ```
 
-The interceptor matches the regular expression against `https://<hostname><path>`, where the path is the RPC path. An excluded call goes out unchanged. Pin checking still applies to its channel.
+The interceptor matches the regular expression against `https://<host>[:<port>]<path>`, or `http://<host>[:<port>]<path>` on a channel without TLS. The path is the RPC path, and the port is there only when it is not the default port of the scheme. An excluded call goes out unchanged. Pin checking still applies to its channel.
 
 ## Pin checking
 
@@ -135,6 +135,7 @@ A channel from `ApproovClientConnection` checks each TLS handshake in two steps.
 
 * **No body digest.** The interceptor sees only the call metadata, so the signatures never cover a body.
 * **No redirects.** gRPC does not follow redirects.
+* **No pin checking per call.** Pins are checked in the TLS handshake of the channel, which every call on the channel shares. The package therefore never calls `handlePinningShouldProcessRequest(hostname:)`, and a channel from `ApproovClientConnection` checks the pins of every host that has them. For a connection without pin checking, build the channel with `ClientConnection`.
 
 ## Service mutators
 
