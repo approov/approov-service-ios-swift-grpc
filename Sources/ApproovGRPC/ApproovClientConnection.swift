@@ -56,11 +56,11 @@ public class ApproovClientConnection {
     /// `NIOTSEventLoopGroup`. The 'Network.framework' backend may only be used with a
     /// `NIOTSEventLoopGroup`.
     ///
-    /// This function returns a builder using the `NIOSSL` backend if a `MultiThreadedEventLoopGroup`
-    /// is supplied and a 'Network.framework' backend if a `NIOTSEventLoopGroup` is used.
+    /// The package checks pins with a NIOSSL verification callback, which the 'Network.framework' backend does
+    /// not have. This function therefore returns a builder using the `NIOSSL` backend for both kinds of group,
+    /// where `ClientConnection` would choose 'Network.framework' for a `NIOTSEventLoopGroup`.
     public static func usingPlatformAppropriateTLS(for group: EventLoopGroup) -> ApproovClientConnection.Builder {
-        let builder = ClientConnection.usingPlatformAppropriateTLS(for: group)
-        return ApproovClientConnection.Builder(delegate: builder)
+        return usingTLSBackedByNIOSSL(on: group)
     }
 
     /// Returns a `ClientConnection` builder configured with the 'NIOSSL' TLS backend.
@@ -97,12 +97,28 @@ public class ApproovClientConnection {
     ///
     /// - Important: The caller is responsible for ensuring the provided `configuration` may be used
     ///   in the `group`.
+    /// - Precondition: The configuration uses the 'NIOSSL' backend, made with
+    ///   `GRPCTLSConfiguration.makeClientConfigurationBackedByNIOSSL`. The package checks pins with a NIOSSL
+    ///   verification callback, which the 'Network.framework' backend does not have.
     public static func usingTLS(
         with configuration: GRPCTLSConfiguration,
         on group: EventLoopGroup
     ) -> ApproovClientConnection.Builder {
+        precondition(!usesNetworkFramework(configuration),
+                     "ApproovClientConnection: Network.framework is not supported by ApproovGRPC. Make the " +
+                     "configuration with GRPCTLSConfiguration.makeClientConfigurationBackedByNIOSSL.")
         let builder = ClientConnection.usingTLS(with: configuration, on: group)
         return ApproovClientConnection.Builder(delegate: builder)
+    }
+
+    /// True if a TLS configuration uses the 'Network.framework' backend. grpc-swift does not make the backend
+    /// public, so it is read by reflection. If it cannot be read, the configuration is taken to use NIOSSL, and
+    /// grpc-swift stops a 'Network.framework' configuration itself when the pin check is installed.
+    static func usesNetworkFramework(_ configuration: GRPCTLSConfiguration) -> Bool {
+        guard let backend = Mirror(reflecting: configuration).children.first(where: { $0.label == "backend" })?.value else {
+            return false
+        }
+        return Mirror(reflecting: backend).children.first?.label == "network"
     }
 
 }

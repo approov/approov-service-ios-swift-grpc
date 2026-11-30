@@ -135,6 +135,7 @@ A channel from `ApproovClientConnection` checks each TLS handshake in two steps.
 
 * **No body digest.** The interceptor sees only the call metadata, so the signatures never cover a body.
 * **No redirects.** gRPC does not follow redirects.
+* **No Network.framework TLS.** The package checks pins with a NIOSSL verification callback, so every `ApproovClientConnection` builder uses the NIOSSL TLS backend. It works with a `MultiThreadedEventLoopGroup` and with a `NIOTSEventLoopGroup`. `usingPlatformAppropriateTLS(for:)` also uses NIOSSL, and `usingTLS(with:on:)` stops with a precondition failure for a configuration made with `makeClientConfigurationBackedByNetworkFramework`.
 * **No pin checking per call.** Pins are checked in the TLS handshake of the channel, which every call on the channel shares. The package therefore never calls `handlePinningShouldProcessRequest(hostname:)`, and a channel from `ApproovClientConnection` checks the pins of every host that has them. For a connection without pin checking, build the channel with `ClientConnection`.
 
 ## Service mutators
