@@ -293,7 +293,7 @@ extension ApproovClientConnection.Builder {
     _ delegate: ConnectivityStateDelegate?,
     executingOn queue: DispatchQueue? = nil
   ) -> Self {
-    self.delegate.withConnectivityStateDelegate(delegate)
+    self.delegate.withConnectivityStateDelegate(delegate, executingOn: queue)
     return self
   }
 
