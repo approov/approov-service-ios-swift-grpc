@@ -283,7 +283,7 @@ let interceptor: ApproovClientInterceptor<Request, Reply> = builder.makeIntercep
 
 ## ApproovClientInterceptor
 
-An interceptor that automatically mutates request metadata to inject Approov tokens, emit the trace-ID header, perform secure string substitutions, and apply any configured message signing. It forwards the RPC path (`context.path`) into request processing so message signing can include the `@path` / `@target-uri` components. Give the `port` of the channel. A port other than the default port of the scheme goes into the SDK URL and into the signed `@target-uri`. Set `usesTLS` to `true` only when the channel uses TLS. On a channel without TLS, the interceptor makes no Approov change.
+An interceptor that automatically mutates request metadata to inject Approov tokens, emit the trace-ID header, perform secure string substitutions, and apply any configured message signing. It forwards the RPC path (`context.path`) into request processing so message signing can include the `@path` / `@target-uri` components. Give the `port` of the channel. A port other than the default port of the scheme goes into the SDK URL. The signed `@target-uri` and `@authority` have no port, as grpc-swift sends `:authority` without one. Set `usesTLS` to `true` only when the channel uses TLS. On a channel without TLS, the interceptor makes no Approov change.
 
 ```swift
 let interceptor = ApproovClientInterceptor<Request, Reply>(hostname: "api.example.com", port: 8443, usesTLS: true)

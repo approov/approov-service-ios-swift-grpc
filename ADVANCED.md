@@ -72,7 +72,7 @@ let factory = ApproovDefaultMessageSigning.generateDefaultSignatureParametersFac
 ApproovService.setServiceMutator(ApproovDefaultMessageSigning().setDefaultFactory(factory))
 ```
 
-A signer without a factory signs nothing. `putHostFactory(hostName:factory:)` sets a factory for one host. The `created` and `expires` times come from [getServerAdjustedCurrentTimeMS](REFERENCE.md#getserveradjustedcurrenttimems), which follows the Approov servers' clock after the first attestation. The signed target URI and authority are in lowercase. They have the port of the interceptor only when it is not `443`.
+A signer without a factory signs nothing. `putHostFactory(hostName:factory:)` sets a factory for one host. The `created` and `expires` times come from [getServerAdjustedCurrentTimeMS](REFERENCE.md#getserveradjustedcurrenttimems), which follows the Approov servers' clock after the first attestation. The signed target URI and authority are in lowercase and have no port, because grpc-swift sends the `:authority` of a call without the port. Your backend rebuilds them from `:authority` and `:path` as it receives them.
 
 Signing fails open. If the package cannot produce one signature, the call goes ahead with the other one, or unsigned. The package logs a missing signature as a warning once per process. It logs a call sent unsigned as an error once per process, and later occurrences at `.debug`. Only an unsupported signature algorithm fails the call.
 

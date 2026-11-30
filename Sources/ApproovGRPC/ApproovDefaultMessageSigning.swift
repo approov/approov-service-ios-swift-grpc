@@ -694,10 +694,11 @@ public class ApproovGRPCComponentProvider: ComponentProvider {
         return "POST"
     }
 
-    /// The authority of the request as the SDK URL has it, in lowercase (RFC 9421). It has the port only when
-    /// the port is not the default port of the scheme, and never a scheme from the hostname.
+    /// The authority that grpc-swift sends in ":authority", in lowercase (RFC 9421). grpc-swift sends the host
+    /// without a port, whatever the port of the channel, so the backend rebuilds the signed values without one.
+    /// It never has a scheme from the hostname.
     private var normalizedAuthority: String {
-        return request.authority.lowercased()
+        return request.host.lowercased()
     }
 
     public func getAuthority() -> String {

@@ -26,7 +26,7 @@ Changes since 3.5.4. Entries marked **Breaking** need a source change.
 - **Breaking:** `updateRequestHeaders(headers:hostname:path:port:usesTLS:)` and the `ApproovRequest` initializer now require `usesTLS`. Set it to `true` only when the channel uses TLS. With `false`, the package makes no Approov change.
 
 ### Added
-- The `port` parameter of `ApproovClientInterceptor`. A port other than `443` goes into the URL that the package gives the SDK and into the signed `@target-uri`.
+- The `port` parameter of `ApproovClientInterceptor`. A port other than `443` goes into the URL that the package gives the SDK. The signed `@target-uri` and `@authority` have no port, because grpc-swift sends `:authority` without one.
 - `makeInterceptor()` on an `ApproovClientConnection` builder gives an `ApproovClientInterceptor` for the channel that the builder made.
 - The standard mutators `.CLOSE_FAILURE`, the default, which keeps the 3.5.x decisions, and `.ALWAYS_PROCEED`, which never aborts a call because of its token fetch. Install one with `ApproovService.setServiceMutator(.ALWAYS_PROCEED)`. See [what happens by default](ADVANCED.md#what-happens-by-default).
 - `ApproovDefaultMessageSigning.combined()` and `combined(decisions:)` give a signer that adds both the install and the account signature and makes the decisions you pass, for example `ApproovDefaultMessageSigning.combined(decisions: .ALWAYS_PROCEED)`. See [message signing](ADVANCED.md#message-signing).
@@ -44,7 +44,7 @@ Changes since 3.5.4. Entries marked **Breaking** need a source change.
 
 ### Fixed
 - Calls in flight at the same time with different binding header values each receive a token bound to their own value.
-- The signed target URI and authority are in lowercase and leave out an explicit default port (`:443`).
+- The signed target URI and authority are in lowercase and have no port, as in the `:authority` that grpc-swift sends.
 - An IPv6 address without brackets, such as `::1`, gets brackets in the URL that the package gives the SDK and in the signed authority. The package does not read a port from it.
 - A TLS handshake whose trust evaluation fails now fails instead of waiting.
 

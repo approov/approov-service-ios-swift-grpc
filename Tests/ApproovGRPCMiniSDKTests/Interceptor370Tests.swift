@@ -205,7 +205,7 @@ final class Interceptor370Tests: XCTestCase {
                                         "http://\(targetHost):8080", "http://\(targetHost)"])
     }
 
-    func testSignedTargetURICarriesAPortThatIsNotTheDefault() throws {
+    func testSignedTargetURILeavesOutThePortAsGRPCSwiftDoes() throws {
         var bases: [String] = []
         let factory = ApproovDefaultMessageSigning.generateDefaultSignatureParametersFactory().setUseAccountMessageSigning()
         let signing = ApproovDefaultMessageSigning().setDefaultFactory(factory)
@@ -218,7 +218,8 @@ final class Interceptor370Tests: XCTestCase {
         XCTAssertNotNil(result.metadata?.first(name: "Signature"))
         _ = try call(ApproovClientInterceptor(hostname: targetHost, port: 443, usesTLS: true))
         XCTAssertEqual(bases.count, 2, "\(bases)")
-        XCTAssertTrue(bases.first?.contains("\"@target-uri\": https://\(targetHost):8443\(path)\n") ?? false, "\(bases)")
+        // grpc-swift sends ":authority" without the port, so the signed values have none either
+        XCTAssertTrue(bases.first?.contains("\"@target-uri\": https://\(targetHost)\(path)\n") ?? false, "8443 is left out: \(bases)")
         XCTAssertTrue(bases.last?.contains("\"@target-uri\": https://\(targetHost)\(path)\n") ?? false, "443 is left out: \(bases)")
     }
 

@@ -204,30 +204,30 @@ final class Signing370Tests: XCTestCase {
         XCTAssertTrue(input.contains("expires=\(created + 15)"), "expires is created plus the lifetime")
     }
 
-    func testAuthorityIsLowercaseWithoutADefaultPort() {
+    func testAuthorityIsLowercaseWithoutAPort() {
         XCTAssertEqual(provider("Example.COM").getAuthority(), "example.com")
-        XCTAssertEqual(provider("https://Example.COM:8443").getAuthority(), "example.com:8443")
+        XCTAssertEqual(provider("https://Example.COM:8443").getAuthority(), "example.com", "grpc-swift sends no port")
         XCTAssertEqual(provider("example.com:443").getAuthority(), "example.com", "default port left out")
         XCTAssertEqual(provider("https://example.com:443").getAuthority(), "example.com")
-        XCTAssertEqual(provider("https://example.com:8443/x").getAuthority(), "example.com:8443")
+        XCTAssertEqual(provider("https://example.com:8443/x").getAuthority(), "example.com")
     }
 
-    func testTargetUriLeavesOutADefaultPort() {
+    func testTargetUriLeavesOutThePort() {
         XCTAssertEqual(provider("api.example.com:443").getTargetUri(), "https://api.example.com/echo.Echo/Get")
         XCTAssertEqual(provider("https://API.example.com:443").getTargetUri(), "https://api.example.com/echo.Echo/Get")
-        XCTAssertEqual(provider("api.example.com:8443").getTargetUri(), "https://api.example.com:8443/echo.Echo/Get")
+        XCTAssertEqual(provider("api.example.com:8443").getTargetUri(), "https://api.example.com/echo.Echo/Get")
         XCTAssertEqual(provider("api.example.com", path: nil).getTargetUri(), "https://api.example.com")
     }
 
-    func testPortParameterIsInTheAuthorityWhenItIsNotTheDefault() {
+    func testPortParameterIsNotInTheSignedAuthority() {
         func provider(_ hostname: String, port: Int?) -> ApproovGRPCComponentProvider {
             return ApproovGRPCComponentProvider(request: ApproovRequest(hostname: hostname, headers: [:], path: path, port: port, usesTLS: true))
         }
-        XCTAssertEqual(provider("api.example.com", port: 8443).getTargetUri(), "https://api.example.com:8443/echo.Echo/Get")
-        XCTAssertEqual(provider("API.example.com", port: 8443).getAuthority(), "api.example.com:8443")
+        XCTAssertEqual(provider("api.example.com", port: 8443).getTargetUri(), "https://api.example.com/echo.Echo/Get")
+        XCTAssertEqual(provider("API.example.com", port: 8443).getAuthority(), "api.example.com")
         XCTAssertEqual(provider("api.example.com", port: 443).getTargetUri(), "https://api.example.com/echo.Echo/Get")
-        XCTAssertEqual(provider("api.example.com:9443", port: 8443).getAuthority(), "api.example.com:8443", "the parameter wins")
-        XCTAssertEqual(provider("[::1]", port: 8443).getAuthority(), "[::1]:8443")
+        XCTAssertEqual(provider("api.example.com:9443", port: 8443).getAuthority(), "api.example.com")
+        XCTAssertEqual(provider("[::1]", port: 8443).getAuthority(), "[::1]")
         XCTAssertEqual(provider("[::1]:443", port: nil).getAuthority(), "[::1]")
     }
 
@@ -236,12 +236,12 @@ final class Signing370Tests: XCTestCase {
             return ApproovGRPCComponentProvider(request: ApproovRequest(hostname: hostname, headers: [:], path: path,
                                                                         port: port, usesTLS: true))
         }
-        XCTAssertEqual(provider("::1", port: 8443).getAuthority(), "[::1]:8443")
+        XCTAssertEqual(provider("::1", port: 8443).getAuthority(), "[::1]")
         XCTAssertEqual(provider("::1", port: nil).getAuthority(), "[::1]")
         XCTAssertEqual(provider("::1", port: 443).getAuthority(), "[::1]")
-        XCTAssertEqual(provider("2001:db8::1", port: 8443).getAuthority(), "[2001:db8::1]:8443")
+        XCTAssertEqual(provider("2001:db8::1", port: 8443).getAuthority(), "[2001:db8::1]")
         XCTAssertEqual(provider("2001:db8::1", port: nil).getAuthority(), "[2001:db8::1]")
-        XCTAssertEqual(provider("::1", port: 8443).getTargetUri(), "https://[::1]:8443/echo.Echo/Get")
+        XCTAssertEqual(provider("::1", port: 8443).getTargetUri(), "https://[::1]/echo.Echo/Get")
     }
 
     func testHostFactoryMatchesTheNormalisedHost() throws {

@@ -52,6 +52,22 @@ public struct ApproovRequest {
     /// or path in the hostname is not used. The port parameter replaces a port in the hostname. A hostname with
     /// more than one ":" and no brackets is an IPv6 address: it gets brackets and has no port.
     var authority: String {
+        let (host, hostPort) = hostAndPort
+        guard let port = port ?? hostPort, port != (usesTLS ? 443 : 80) else {
+            return host
+        }
+        return "\(host):\(port)"
+    }
+
+    /// The host without any port. grpc-swift sends the host without a port in ":authority", so this is the
+    /// authority that message signing covers.
+    var host: String {
+        return hostAndPort.host
+    }
+
+    /// The host of the hostname and any port written in it. A scheme or path in the hostname is not used. A
+    /// hostname with more than one ":" and no brackets is an IPv6 address: it gets brackets and has no port.
+    private var hostAndPort: (host: String, port: Int?) {
         var host = Substring(hostname)
         if let range = host.range(of: "://") {
             host = host[range.upperBound...]
@@ -68,10 +84,7 @@ public struct ApproovRequest {
             hostPort = Int(host[host.index(after: colon)...])
             host = host[..<colon]
         }
-        guard let port = port ?? hostPort, port != (usesTLS ? 443 : 80) else {
-            return String(host)
-        }
-        return "\(host):\(port)"
+        return (String(host), hostPort)
     }
 }
 
