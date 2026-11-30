@@ -47,6 +47,10 @@ Changes since 3.5.4. Entries marked **Breaking** need a source change.
 - The signed target URI and authority are in lowercase and have no port, as in the `:authority` that grpc-swift sends.
 - An IPv6 address without brackets, such as `::1`, gets brackets in the URL that the package gives the SDK and in the signed authority. The package does not read a port from it.
 - A TLS handshake whose trust evaluation fails now fails instead of waiting.
+- The interceptor fetches the token off the event loop. Other calls and connections on the loop no longer stop while a token is fetched, and the messages of a call wait until its metadata has gone.
+- `combined(decisions:)` given a signer uses only that signer's decisions, so a call is no longer signed twice. A mutator that calls the signer from its own `handleInterceptorProcessedRequest` no longer loops.
+- `ApproovClientConnection.usingPlatformAppropriateTLS(for:)` uses the NIOSSL TLS backend for every event loop group. With a `NIOTSEventLoopGroup` it chose Network.framework, and `connect(host:port:)` crashed. `usingTLS(with:on:)` stops with a clear message for a Network.framework configuration.
+- `withConnectivityStateDelegate(_:executingOn:)` calls the delegate on the given queue.
 
 ## [3.5.4] - 2026-11-29
 
