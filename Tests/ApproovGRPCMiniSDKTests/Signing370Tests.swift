@@ -448,7 +448,7 @@ final class Signing370Tests: XCTestCase {
             XCTAssertNil(request.headers.first(name: "Signature"))
             sendCombined(installMissing: true, accountMissing: true)
         }
-        let text = "no message signature could be produced, proceeding unsigned: install signature unavailable: account signature unavailable"
+        let text = "no message signature could be produced, proceeding unsigned: install signature unavailable, account signature unavailable"
         XCTAssertEqual(levels(lines, containing: text), [.error, .debug])
         XCTAssertTrue(levels(lines, containing: "signed without it").isEmpty)
     }
