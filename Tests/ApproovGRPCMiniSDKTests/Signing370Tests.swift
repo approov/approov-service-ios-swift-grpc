@@ -363,6 +363,54 @@ final class Signing370Tests: XCTestCase {
                        === ApproovDefaultMessageSigning.combined(decisions: .ALWAYS_PROCEED))
     }
 
+    // MARK: - A signer, or a mutator that calls the signer, as the decisions
+
+    func testASignerAsTheDecisionsGivesOnlyItsDecisions() throws {
+        let recording = RecordingDecisions()
+        var innerSignatures = 0
+        let inner = ApproovDefaultMessageSigning(decisions: recording).setDefaultFactory(markedFactory())
+            .setInstallMessageSignatureProviderForTesting { message in
+                innerSignatures += 1
+                return ApproovService.getInstallMessageSignature(message: message)
+            }
+        let outer = ApproovDefaultMessageSigning(decisions: inner).setDefaultFactory(markedFactory())
+        XCTAssertEqual(String(describing: outer), String(describing: inner))
+        let response = decide(targetURLString, mutator: outer)
+        XCTAssertEqual(response.decision, .ShouldProceed, String(describing: response.error))
+        XCTAssertEqual(recording.calls.filter { $0 == "handleInterceptorProcessedRequest" }.count, 1)
+        XCTAssertEqual(innerSignatures, 0, "the signer passed as the decisions signed the request")
+        XCTAssertEqual(response.request.headers.first(name: "X-Mutator"), "recorded")
+        XCTAssertEqual(signatureMemberNames(response.request), ["install"])
+    }
+
+    /// A mutator that marks its request and has it signed by a signer making this mutator's decisions.
+    private final class SelfSigning: ApproovServiceMutator {
+        private(set) var calls = 0
+        lazy var signer = ApproovDefaultMessageSigning(decisions: self).setDefaultFactory(
+            ApproovDefaultMessageSigning.generateDefaultSignatureParametersFactory().addOptionalHeaders(["X-Mutator"]))
+
+        func handleInterceptorProcessedRequest(_ request: ApproovRequest, changes: ApproovRequestMutations) throws -> ApproovRequest {
+            calls += 1
+            var marked = request
+            marked.headers.replaceOrAdd(name: "X-Mutator", value: "marked")
+            return try signer.handleInterceptorProcessedRequest(marked, changes: changes)
+        }
+    }
+
+    func testADecisionsMutatorThatCallsTheSignerDoesNotLoop() throws {
+        for installSigner in [false, true] {
+            let selfSigning = SelfSigning()
+            let label = installSigner ? "signer installed" : "mutator installed"
+            let response = decide(targetURLString, mutator: installSigner ? selfSigning.signer : selfSigning)
+            XCTAssertEqual(response.decision, .ShouldProceed, "\(label): \(String(describing: response.error))")
+            XCTAssertEqual(selfSigning.calls, installSigner ? 1 : 2, label)
+            XCTAssertEqual(response.request.headers.first(name: "X-Mutator"), "marked", label)
+            XCTAssertEqual(signatureMemberNames(response.request), ["install"], label)
+            let input = try XCTUnwrap(response.request.headers.first(name: "Signature-Input"), label)
+            XCTAssertTrue(input.contains("\"x-mutator\""), "\(label): the mutator's header is not covered: \(input)")
+        }
+    }
+
     // MARK: - Missing signature logging
 
     @discardableResult
