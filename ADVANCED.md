@@ -19,7 +19,7 @@ A call that goes ahead after a failed token fetch carries an empty token header,
 
 ## What happens by default
 
-The interceptor fetches a token when a call sends its metadata. It does nothing before `initialize`, in [bypass mode](#bypass-initialization), or for an [excluded URL](#excluding-urls). It then applies the decisions of the installed [service mutator](#service-mutators). The package gives three standard mutators:
+The interceptor fetches a token when a call sends its metadata. The fetch runs off the event loop, so other calls and connections on the loop go on, and the messages of the call wait until its metadata has gone. It does nothing before `initialize`, in [bypass mode](#bypass-initialization), or for an [excluded URL](#excluding-urls). It then applies the decisions of the installed [service mutator](#service-mutators). The package gives three standard mutators:
 
 * `.CLOSE_FAILURE` keeps the 3.5.x token decisions for your API domains. A failed token fetch fails the call.
 * `.ALWAYS_PROCEED` never fails a call because of its token fetch. Your backend is then the enforcement point.

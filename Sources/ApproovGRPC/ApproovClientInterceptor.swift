@@ -22,7 +22,13 @@ import Foundation
 import GRPC
 import NIO
 import os.log
+import NIOConcurrencyHelpers
+import NIOHPACK
 
+/// Adds Approov to the calls on one channel. While the token of a call is fetched, the interceptor holds back the
+/// messages of the call. Make a new interceptor for each call, in the interceptor factory that protoc generates.
+/// An interceptor that several calls share in parallel holds back the messages of all of them while one token is
+/// fetched, and processes the metadata of a later call on the event loop.
 public class ApproovClientInterceptor<Request, Reply>: ClientInterceptor<Request, Reply> {
 
     // hostname/domain for which to add an Approov token to every GRPC request
@@ -34,12 +40,21 @@ public class ApproovClientInterceptor<Request, Reply>: ClientInterceptor<Request
     // true only if the channel uses TLS
     let usesTLS: Bool
 
+    // A request part that waits for the Approov processing of the call metadata
+    private typealias WaitingPart = (part: GRPCClientRequestPart<Request>, promise: EventLoopPromise<Void>?,
+                                     context: ClientInterceptorContext<Request, Reply>)
+
+    // The request parts that wait for the Approov processing of the call metadata, or nil when no processing is
+    // in progress. Guarded by lock.
+    private var waitingParts: [WaitingPart]?
+    private let lock = NIOLock()
+
     /// Creates an interceptor for the calls on one channel.
     ///
     /// - Parameters:
     ///   - hostname: the host name that you give to `connect(host:port:)`.
-    ///   - port: the port that you give to `connect(host:port:)`. The SDK URL and the signed target URI leave
-    ///     out the default port of the scheme (443 with TLS, 80 without). Nil means the default port.
+    ///   - port: the port that you give to `connect(host:port:)`. The SDK URL leaves out the default port of the
+    ///     scheme (443 with TLS, 80 without). Nil means the default port.
     ///   - usesTLS: true only if the channel uses TLS. The SDK gets "https://<host>" for a channel with TLS
     ///     and "http://<host>" for a channel without TLS. A channel without TLS gets no Approov change.
     public init(hostname: String, port: Int? = nil, usesTLS: Bool) {
@@ -60,36 +75,92 @@ public class ApproovClientInterceptor<Request, Reply>: ClientInterceptor<Request
     ) {
         switch part {
         // The (user-provided) request headers, these are sent at the start of each RPC.
-        case var .metadata(headers):
-            do {
-                // context.path is the RPC path (e.g. "/package.Service/Method") and is passed through
-                // so message signing can include the @path / @target-uri derived components.
-                headers = try ApproovService.updateRequestHeaders(headers: headers, hostname: hostname, path: context.path,
-                                                                  port: port, usesTLS: usesTLS)
-                // Forward the request part to the next interceptor.
-                context.send(.metadata(headers), promise: promise)
-            } catch {
-                let message = "ApproovService: request rejected before send for \(hostname): \(error.localizedDescription)"
-                ApproovService.log(.error, message)
-                // Fail the send promise for a caller that supplied one. grpc-swift itself passes nil.
-                promise?.fail(error)
-                // End the call with UNAVAILABLE and the error as the cause. The metadata is not forwarded, so
-                // nothing is sent, and the end of the call closes the pipeline.
-                context.receive(.end(GRPCStatus(code: .unavailable, message: message, cause: error), [:]))
+        case let .metadata(headers):
+            // The token fetch can wait for the network, so it runs off the event loop, which serves every call
+            // and connection of its channels. The metadata is processed in place on an EmbeddedEventLoop, which
+            // has no thread of its own to come back to, and while another call that shares this interceptor
+            // waits for its own processing, so that the parts waiting for that call stay as they are.
+            let busy = lock.withLock { () -> Bool in
+                guard waitingParts == nil else {
+                    return true
+                }
+                if !(context.eventLoop is EmbeddedEventLoop) {
+                    waitingParts = []
+                }
+                return false
+            }
+            if busy || context.eventLoop is EmbeddedEventLoop {
+                send(result: processedHeaders(headers, path: context.path), promise: promise, context: context)
+                return
+            }
+            let path = context.path
+            DispatchQueue.global(qos: .userInitiated).async {
+                let result = self.processedHeaders(headers, path: path)
+                context.eventLoop.execute {
+                    self.finish(result, promise: promise, context: context)
+                }
             }
 
-        // The request message and metadata (ignored here). For unary and server-streaming RPCs we
-        // expect exactly one message, for client-streaming and bidirectional streaming RPCs any number
-        // of messages is permitted.
-        case .message:
-            // Forward the request part to the next interceptor.
-            context.send(part, promise: promise)
+        // The request messages and the end of the request stream wait while the metadata is processed, so they
+        // reach the transport after it, in the order that the app sent them.
+        case .message, .end:
+            let waiting = lock.withLock { () -> Bool in
+                guard waitingParts != nil else {
+                    return false
+                }
+                waitingParts?.append((part, promise, context))
+                return true
+            }
+            if !waiting {
+                context.send(part, promise: promise)
+            }
+        }
+    }
 
-        // The end of the request stream: must be sent exactly once, after which no more messages may
-        // be sent.
-        case .end:
-            // Forward the request part to the next interceptor.
-            context.send(part, promise: promise)
+    /// Adds Approov to the call metadata.
+    private func processedHeaders(_ headers: HPACKHeaders, path: String) -> Result<HPACKHeaders, Error> {
+        // the RPC path (e.g. "/package.Service/Method") lets message signing cover @path and @target-uri
+        return Result {
+            try ApproovService.updateRequestHeaders(headers: headers, hostname: hostname, path: path,
+                                                   port: port, usesTLS: usesTLS)
+        }
+    }
+
+    /// Sends the processed metadata, or fails the call, and then sends the parts that waited for it. Runs on the
+    /// event loop of the call.
+    private func finish(_ result: Result<HPACKHeaders, Error>, promise: EventLoopPromise<Void>?,
+                        context: ClientInterceptorContext<Request, Reply>) {
+        let parts = lock.withLock { () -> [WaitingPart] in
+            defer { waitingParts = nil }
+            return waitingParts ?? []
+        }
+        send(result: result, promise: promise, context: context)
+        // A part of a call that failed goes to its closed pipeline, which fails the part's promise.
+        for waiting in parts {
+            if waiting.context.eventLoop.inEventLoop {
+                waiting.context.send(waiting.part, promise: waiting.promise)
+            } else {
+                waiting.context.eventLoop.execute {
+                    waiting.context.send(waiting.part, promise: waiting.promise)
+                }
+            }
+        }
+    }
+
+    /// Sends the processed metadata, or fails the call.
+    private func send(result: Result<HPACKHeaders, Error>, promise: EventLoopPromise<Void>?,
+                      context: ClientInterceptorContext<Request, Reply>) {
+        switch result {
+        case let .success(headers):
+            context.send(.metadata(headers), promise: promise)
+        case let .failure(error):
+            let message = "ApproovService: request rejected before send for \(hostname): \(error.localizedDescription)"
+            ApproovService.log(.error, message)
+            // Fail the send promise for a caller that supplied one. grpc-swift itself passes nil.
+            promise?.fail(error)
+            // End the call with UNAVAILABLE and the error as the cause. Nothing is sent, and the end of the call
+            // closes the pipeline.
+            context.receive(.end(GRPCStatus(code: .unavailable, message: message, cause: error), [:]))
         }
     }
 
