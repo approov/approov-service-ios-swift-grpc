@@ -153,6 +153,14 @@ struct ProceedOnNoNetwork: ApproovServiceMutator {
 ApproovService.setServiceMutator(ProceedOnNoNetwork())
 ```
 
+To sign calls under your own decisions, pass your mutator to `combined(decisions:)` instead of installing it:
+
+```swift
+ApproovService.setServiceMutator(ApproovDefaultMessageSigning.combined(decisions: ProceedOnNoNetwork()))
+```
+
+The signer asks your mutator for every decision. It calls your `handleInterceptorProcessedRequest` first and signs the call it returns, so a change you make there is covered by the signature. Do not sign in your mutator: a mutator that calls another signer gets every call signed twice. If you pass a signer, only its decisions are used.
+
 `handleInterceptorProcessedRequest(_:changes:)` receives the call metadata after the package changed it. `ApproovRequestMutations` names the headers that the package set.
 
 ## Diagnostics
