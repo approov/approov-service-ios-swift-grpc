@@ -37,9 +37,9 @@ Changes since 3.5.4. Entries marked **Breaking** need a source change.
 ### Deprecated
 - `approovTokenHeaderAndPrefix`, `setApproovTraceIDHeader(header:)`, `getApproovTraceIDHeader()`, `setInstallAttributes(attrs:)` and the `loggingLevel` property. Use the shared names above.
 - `ApproovServiceMutatorDefault`. Use `.DEFAULT`, as in `ApproovService.setServiceMutator(.DEFAULT)`.
+- `ApproovClientInterceptor(hostname:)`, which assumes a channel with TLS on the default port, as in 3.5.4. Use `ApproovClientInterceptor(hostname:port:usesTLS:)`. The package gives the SDK `https://<host>` for a channel with TLS and `http://<host>` for a channel without TLS. On a channel without TLS, the SDK answers `BAD_URL` for your API domains, and the call fails under `.CLOSE_FAILURE` and goes out with no Approov change under `.ALWAYS_PROCEED`.
 
 ### Removed
-- **Breaking:** `ApproovClientInterceptor(hostname:)`. Use `ApproovClientInterceptor(hostname:port:usesTLS:)`. The package gives the SDK `https://<host>` for a channel with TLS and `http://<host>` for a channel without TLS. On a channel without TLS, the SDK answers `BAD_URL` for your API domains, and the call fails under `.CLOSE_FAILURE` and goes out with no Approov change under `.ALWAYS_PROCEED`.
 - **Breaking:** `prefetch()` and `proceedOnNetworkFail`, which had no effect. To send calls after a network failure, use `setServiceMutator(.ALWAYS_PROCEED)`.
 
 ### Fixed

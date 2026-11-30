@@ -63,9 +63,10 @@ public class ApproovClientInterceptor<Request, Reply>: ClientInterceptor<Request
         self.usesTLS = usesTLS
     }
 
-    @available(*, unavailable, message: "Use init(hostname:port:usesTLS:)")
-    public init(hostname: String) {
-        fatalError("Use init(hostname:port:usesTLS:)")
+    /// Creates an interceptor for a channel with TLS on the default port, as in 3.5.4.
+    @available(*, deprecated, message: "Pass usesTLS: the channel's TLS choice. This initializer assumes TLS.")
+    public convenience init(hostname: String) {
+        self.init(hostname: hostname, usesTLS: true)
     }
 
     public override func send(

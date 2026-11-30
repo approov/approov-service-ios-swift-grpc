@@ -135,6 +135,32 @@ final class Interceptor370Tests: XCTestCase {
         XCTAssertEqual(recording.urls, ["https://\(targetHost)", "http://\(targetHost)"])
     }
 
+    // The hostname-only initializer of 3.5.4 stays, deprecated. It acts as a channel with TLS on the default port.
+    func testDeprecatedHostnameInitializerActsAsAChannelWithTLS() throws {
+        let deprecated = ApproovClientInterceptor<InterceptorTestPayload, InterceptorTestPayload>(hostname: targetHost)
+        XCTAssertTrue(deprecated.usesTLS)
+        XCTAssertNil(deprecated.port)
+
+        let recording = RecordingMutator(ApproovCloseFailureMutator.CLOSE_FAILURE)
+        ApproovService.setServiceMutator(recording)
+        _ = try call(deprecated)
+        XCTAssertEqual(recording.urls, ["https://\(targetHost)"])
+
+        var bases: [String] = []
+        let factory = ApproovDefaultMessageSigning.generateDefaultSignatureParametersFactory().setUseAccountMessageSigning()
+        let signing = ApproovDefaultMessageSigning().setDefaultFactory(factory)
+            .setAccountMessageSignatureProviderForTesting { base in
+                bases.append(base)
+                return "AAAA"
+            }
+        ApproovService.setServiceMutator(signing)
+        let result = try call(ApproovClientInterceptor(hostname: targetHost))
+        XCTAssertEqual(result.status?.code, .ok)
+        XCTAssertFalse(try XCTUnwrap(result.metadata?.first(name: "Approov-Token")).isEmpty)
+        XCTAssertNotNil(result.metadata?.first(name: "Signature"))
+        XCTAssertTrue(bases.first?.contains("\"@target-uri\": https://\(targetHost)\(path)\n") ?? false, "\(bases)")
+    }
+
     func testChannelWithoutTLSFailsWithBadURLUnderCloseFailure() throws {
         let mutators: [(String, ApproovServiceMutator)] = [("CLOSE_FAILURE", ApproovCloseFailureMutator.CLOSE_FAILURE),
                                                            ("DEFAULT", ApproovCloseFailureMutator.DEFAULT)]
