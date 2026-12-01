@@ -107,8 +107,19 @@ public class ApproovClientConnection {
         precondition(!usesNetworkFramework(configuration),
                      "ApproovClientConnection: Network.framework is not supported by ApproovGRPC. Make the " +
                      "configuration with GRPCTLSConfiguration.makeClientConfigurationBackedByNIOSSL.")
-        let builder = ClientConnection.usingTLS(with: configuration, on: group)
-        return ApproovClientConnection.Builder(delegate: builder)
+        let builder = ApproovClientConnection.Builder(delegate: ClientConnection.usingTLS(with: configuration, on: group))
+        builder.serverHostnameOverride = serverHostnameOverride(of: configuration)
+        return builder
+    }
+
+    /// The server hostname override of a NIOSSL TLS configuration, or nil if it has none. grpc-swift does not make
+    /// it public, so it is read by reflection.
+    static func serverHostnameOverride(of configuration: GRPCTLSConfiguration) -> String? {
+        guard let backend = Mirror(reflecting: configuration).children.first(where: { $0.label == "backend" })?.value,
+              let nio = Mirror(reflecting: backend).children.first(where: { $0.label == "nio" })?.value else {
+            return nil
+        }
+        return Mirror(reflecting: nio).children.first(where: { $0.label == "hostnameOverride" })?.value as? String
     }
 
     /// True if a TLS configuration uses the 'Network.framework' backend. grpc-swift does not make the backend
@@ -137,15 +148,21 @@ extension ApproovClientConnection {
         // Optional user defined custom verification callback
         private var niosslVerificationCallback: NIOSSLCustomVerificationCallback?
 
-        // Name of the remote host of the connection
+        // Name of the API host of the connection: the server hostname override if there is one, otherwise the host
+        // given to connect(host:port:)
         private var hostname: String?
+
+        // Server hostname override for TLS, which grpc-swift also sends as the :authority of each call
+        var serverHostnameOverride: String?
 
         // Port of the remote host of the connection
         private var port: Int?
 
-        /// Connect to `host` on `port`.
+        /// Connect to `host` on `port`. With a server hostname override, the certificate and the pins are checked for
+        /// the override, which grpc-swift also sends as the `:authority` of each call.
         public func connect(host: String, port: Int) -> ClientConnection {
-            let securityFrameworkValidator = SecurityFrameworkValidator(trustRoots: .default, additionalTrustRoots: [], hostname: host)
+            let apiHost = serverHostnameOverride ?? host
+            let securityFrameworkValidator = SecurityFrameworkValidator(trustRoots: .default, additionalTrustRoots: [], hostname: apiHost)
             let pinningVerifier: ApproovPinningVerifier
             if let customCallback = niosslVerificationCallback {
                 pinningVerifier = ApproovPinningVerifier(securityFrameworkValidator: securityFrameworkValidator, verificationCallback: customCallback)
@@ -153,7 +170,7 @@ extension ApproovClientConnection {
                 pinningVerifier = ApproovPinningVerifier(securityFrameworkValidator: securityFrameworkValidator)
             }
             delegate.withTLSCustomVerificationCallback(pinningVerifier.verifyPinning)
-            hostname = host
+            hostname = apiHost
             self.port = port
             return delegate.connect(host: host, port: port)
         }
@@ -164,7 +181,7 @@ extension ApproovClientConnection {
         }
 
         /// Returns an interceptor for the host and port of the channel that `connect(host:port:)` made. The channel
-        /// uses TLS.
+        /// uses TLS. With a server hostname override, the interceptor takes the override as its host.
         ///
         /// - Precondition: `connect(host:port:)` was called on this builder.
         public func makeInterceptor<Request, Reply>() -> ApproovClientInterceptor<Request, Reply> {
@@ -303,11 +320,12 @@ extension ApproovClientConnection.Builder {
   /// The hostname from `connect(host:port)` is for TLS SNI if this value is not set and hostname
   /// verification is enabled.
   ///
-  /// - Note: May be used with the 'NIOSSL' and 'Network.framework' TLS backend.
-  /// - Note: `serverHostnameOverride` may not be `nil` when using the 'Network.framework' backend.
+  /// The package then checks the certificate and the pins for the override, and `makeInterceptor()` gives an
+  /// interceptor for it. grpc-swift also sends the override as the `:authority` of each call.
   @discardableResult
   public func withTLS(serverHostnameOverride: String?) -> Self {
     delegate.withTLS(serverHostnameOverride: serverHostnameOverride)
+    self.serverHostnameOverride = serverHostnameOverride
     return self
   }
 

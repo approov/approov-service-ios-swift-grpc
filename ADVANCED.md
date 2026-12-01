@@ -127,6 +127,8 @@ The interceptor matches the regular expression against `https://<host>[:<port>]<
 
 A channel from `ApproovClientConnection` checks each TLS handshake in two steps. First the operating system evaluates the certificate chain. Then the package matches the chain that this evaluation built against the pins for the host. The match uses the current pins of your account, so a pin change applies to the next connection.
 
+With `withTLS(serverHostnameOverride:)`, or a TLS configuration that has a `hostnameOverride`, the host is the override. grpc-swift also sends the override as the `:authority` of each call, so `makeInterceptor()` gives an interceptor for the override.
+
 * A host with no pins uses the Managed Trust Roots of your account. If there are none, the channel connects on OS trust, with one warning per host.
 * A host that is not in the pins connects on OS trust.
 * If the SDK gives no pins, the handshake fails.

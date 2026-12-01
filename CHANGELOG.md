@@ -51,6 +51,7 @@ Changes since 3.5.4. Entries marked **Breaking** need a source change.
 - `combined(decisions:)` given a signer uses only that signer's decisions, so a call is no longer signed twice. A mutator that calls the signer from its own `handleInterceptorProcessedRequest` no longer loops.
 - `ApproovClientConnection.usingPlatformAppropriateTLS(for:)` uses the NIOSSL TLS backend for every event loop group. With a `NIOTSEventLoopGroup` it chose Network.framework, and `connect(host:port:)` crashed. `usingTLS(with:on:)` stops with a clear message for a Network.framework configuration.
 - `withConnectivityStateDelegate(_:executingOn:)` calls the delegate on the given queue.
+- With a server hostname override, a channel checks the certificate and the pins for the override, and `makeInterceptor()` takes the override as its host. It used the host given to `connect(host:port:)`, so a handshake to an IP address failed, and the token and signatures were for a host other than the `:authority` that grpc-swift sends.
 
 ## [3.5.4] - 2026-11-29
 
