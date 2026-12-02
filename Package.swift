@@ -11,7 +11,7 @@ import Foundation
 // user-property string in Sources/ApproovGRPC/ApproovService.swift. It is intentionally a static
 // marker (SwiftPM manifests expose no runtime version field); it is read by the tooling/tagging
 // pipeline, not by package build logic — do not delete it as "unused".
-let releaseTAG = "dev"
+let releaseTAG = "3.7.0"
 
 // SDK package version (used for both iOS and watchOS in production)
 let sdkVersion: Version = "3.7.0"
