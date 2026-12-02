@@ -1,154 +1,133 @@
 # Approov Service for gRPC-Swift
 
 ![Swift](https://img.shields.io/badge/Swift-5.8%2B-F05138?logo=swift&logoColor=white)
-![iOS](https://img.shields.io/badge/iOS-11%2B-000000?logo=apple&logoColor=white)
+![iOS](https://img.shields.io/badge/iOS-12%2B-000000?logo=apple&logoColor=white)
 ![SwiftPM](https://img.shields.io/github/v/tag/approov/approov-service-ios-swift-grpc?logo=swift&logoColor=white&label=SwiftPM&color=F05138)
 ![Message Signing](https://img.shields.io/badge/Message%20Signing-RFC%209421-1f6feb)
 ![Build](https://github.com/approov/approov-service-ios-swift-grpc/actions/workflows/build_and_test.yml/badge.svg)
 
-A wrapper for the [Approov SDK](https://github.com/approov/approov-ios-sdk) to enable easy integration when using [`gRPC-Swift`](https://github.com/grpc/grpc-swift) for making the API calls that you wish to protect with Approov. In order to use this you will need a trial or paid [Approov](https://www.approov.io) account.
+This package adds [Approov](https://www.approov.io) to an iOS app that uses [`gRPC-Swift`](https://github.com/grpc/grpc-swift). After you initialize it, the package adds an Approov token to each gRPC call that your app sends to your API domains through an `ApproovClientInterceptor`. The token, a signed JWT, provides proof of attestation. Your backend checks it to decide whether to accept or reject the call.
 
-This page provides the steps for integrating Approov into your app. Additionally, a step-by-step tutorial guide using our [Shapes App Example](https://github.com/approov/quickstart-ios-swift-grpc/blob/master/SHAPES-EXAMPLE.md) is also available.
+The package also checks the TLS connection of each channel that you build with `ApproovClientConnection`. A channel to one of your API domains connects only if both the operating system and the pins in your Approov account trust the connection. [Pin checking](ADVANCED.md#pin-checking) has the details.
 
-To follow this guide you should have received an onboarding email for a trial or paid Approov account.
+## BEFORE YOU START
 
-## ADDING APPROOV SERVICE DEPENDENCY
-The Approov integration is available via the [Swift Package Manager](https://www.swift.org/package-manager/). This allows inclusion into the project by adding a dependency on the `ApproovGRPC` package in Xcode. In the search box of the add packages dialog, enter the URL of the git repository `https://github.com/approov/approov-service-ios-swift-grpc.git` and choose the version you wish to use.
+You need:
 
-The `ApproovGRPC` package is an open-source wrapper layer that allows you to easily use Approov with gRPC-Swift. It has a further dependency on the closed-source [`Approov` iOS SDK](https://github.com/approov/approov-ios-sdk).
+* an Approov account, trial or paid, and its account ID
+* your API domains [added to Approov](https://docs.approov.io/getting-started/add-api-domains/). The package adds a token only to calls to these domains.
 
-Once added, import the module wherever you use it:
+Then follow the steps below:
+
+1. [Add the dependency](#adding-the-dependency).
+2. [Initialize](#initializing) `ApproovService` with your account ID.
+3. [Make your calls](#making-calls) through an `ApproovClientConnection` channel and an `ApproovClientInterceptor`.
+4. [Look in the debug log](ADVANCED.md#diagnostics) to see that each call receives a token.
+5. [Register your app and check tokens on your backend](#next-steps). Until your backend checks the token, your API is not protected.
+
+The [quickstart](https://github.com/approov/quickstart-ios-swift-grpc) has a step-by-step example app. Optional features are in [ADVANCED.md](ADVANCED.md). Every method is in [REFERENCE.md](REFERENCE.md).
+
+## ADDING THE DEPENDENCY
+
+In Xcode, choose `File > Add Package Dependencies...`, enter `https://github.com/approov/approov-service-ios-swift-grpc.git`, choose the dependency rule `Up to Next Major Version` from `3.7.0`, and add the `ApproovGRPC` product to your app target.
+
+In a `Package.swift`:
 
 ```swift
-import ApproovGRPC
-import Approov
+dependencies: [
+    .package(url: "https://github.com/approov/approov-service-ios-swift-grpc.git", from: "3.7.0")
+],
+targets: [
+    .target(
+        name: "YourApp",
+        dependencies: [
+            .product(name: "ApproovGRPC", package: "approov-service-ios-swift-grpc")
+        ]
+    )
+]
 ```
 
-## INITIALIZING APPROOV SERVICE
-In order to use the `ApproovService` you must initialize it when your app is created, before constructing any `ApproovClientConnection`. Initialization can fail (bad config, SDK error) and `initialize(config:)` is a throwing call, so wrap it in `do/catch` and make sure your app survives a failure rather than crashing:
+The package supports iOS 12 or later. It depends on the closed-source [Approov iOS SDK](https://github.com/approov/approov-ios-sdk) 3.7.0.
+
+## INITIALIZING
+
+Initialize `ApproovService` once, when your app starts, with your Approov account ID. Do this before your app builds its first channel. A channel that you build before `initialize` connects without Approov pin checking for its whole life.
 
 ```swift
 import ApproovGRPC
-import Foundation
-import os
-
-let log = Logger(subsystem: "com.yourcompany.yourapp", category: "approov")
-
-// An app-generated id used to correlate this install/session across your own app logs and
-// your backend. Use a UUID, or any session/user identifier you already have — it is NOT an
-// Approov secret.
-let correlationId = UUID().uuidString
+import os.log
 
 do {
-    try ApproovService.initialize(config: "<enter-your-config-string-here>")
-    // Confirm Approov is actually active before treating it as enabled, then log identifiers
-    // for correlation / observability.
-    if ApproovService.isApproovEnabled() {
-        let deviceID = (try? ApproovService.getDeviceID()) ?? "unknown"
-        log.info("Approov initialized; deviceID=\(deviceID, privacy: .public) session=\(correlationId, privacy: .public)")
-    } else {
-        log.notice("Approov initialized in bypass mode (no protection); session=\(correlationId, privacy: .public)")
-    }
+    // your Approov account ID, from your onboarding email or "approov sdk -getConfigString"
+    try ApproovService.initialize(config: "<your-approov-account-id>")
 } catch {
-    // Initialization failed — log it and continue UNPROTECTED so the app still works.
-    // Re-initializing with an empty config string enters bypass mode (initialized, but no
-    // Approov token injection, pinning, or secret substitution).
-    log.error("Approov init failed (session=\(correlationId, privacy: .public)); continuing unprotected: \(String(describing: error), privacy: .public)")
+    // the value was not a valid account ID; run without Approov rather than not at all
+    os_log("Approov initialization failed; starting in bypass mode: %@", error.localizedDescription)
     try? ApproovService.initialize(config: "")
 }
+// then configure, after initialize (which resets the configuration), for example:
+// ApproovService.setTokenHeader(header: "Authorization", prefix: "Bearer ")
 ```
 
-The `<enter-your-config-string-here>` is a custom string that configures your Approov account access. This will have been provided in your Approov onboarding email.
+If `initialize` throws, the example starts the package in **bypass mode**, by initializing with `""`. In bypass mode the package sends calls without Approov protection. Make your configuration calls after `initialize`, because each `initialize` resets the configuration to its defaults. See [initialize, then configure](ADVANCED.md#initialize-then-configure).
 
-On success the example logs the Approov **device ID** (`getDeviceID()`) and an **app-generated session/correlation id** (a UUID, or any session/user identifier you use) so a given install can be correlated across your app logs, backend, and the Approov [Live Metrics](https://approov.io/docs/latest/approov-usage-documentation/#metrics-graphs). If initialization fails, the example re-initializes with an empty config so the app keeps working — but those requests go out **without Approov protection**, so treat the backend as the enforcement point.
+## MAKING CALLS
 
-## USING APPROOV SERVICE
-The `ApproovClientConnection` class mimics the interface and functionality of the `ClientConnection` class provided by `gRPC-Swift`, but also sets up TLS pinning and trust verification backed by NIOSSL for the gRPC channel created by an `ApproovClientConnection.Builder`.
-
-The simplest way to use the `ApproovClientConnection` class is to replace `ClientConnection` with `ApproovClientConnection`:
+Build the channel with `ApproovClientConnection` in place of `ClientConnection`:
 
 ```swift
 import ApproovGRPC
 import GRPC
 
-// Use ApproovClientConnection to construct the builder
-let builder = ApproovClientConnection.usingTLSBackedByNIOSSL(on: group)
+let channel = ApproovClientConnection.usingTLSBackedByNIOSSL(on: group)
+    .connect(host: hostname, port: port)
 ```
 
-You can then create secure pinned gRPC channels by using the returned builder instead of the usual `ClientConnection.Builder`:
+Then give each protected call an `ApproovClientInterceptor` through the interceptor factory that `protoc` generated for your service. Types that start with `Your_` are generated:
 
 ```swift
-let channel = builder.connect(host: hostname, port: port)
-```
-
-Approov-enable gRPC clients by adding a `ClientInterceptor` factory. The factory should return an `ApproovClientInterceptor` for any gRPC call that requires Approov protection. The `ApproovClientInterceptor` adds an `Approov-Token` header to a gRPC request and may also substitute header values when using secrets protection.
-
-```swift
-// Provide the channel and interceptor factory to the generated client.
-client = Your_YourClient(channel: channel, interceptors: ClientInterceptorFactory(hostname: hostname))
-```
-
-The required `ClientInterceptorFactory` looks similar to this template and must be implemented specifically to match the code generated by the gRPC `protoc` compiler for your protocol definitions (`.proto` files). In the example below, all types starting with `Your_` would have been automatically generated. Note that an Approov interceptor needs to be returned only for gRPCs that should be protected with an Approov token.
-
-```swift
-import ApproovGRPC
-import Foundation
-import GRPC
-
 class ClientInterceptorFactory: Your_YourClientInterceptorFactoryProtocol {
-
-    // hostname/domain for which to add an Approov token to protected gRPC requests
     let hostname: String
+    let port: Int
 
-    init(hostname: String) {
+    init(hostname: String, port: Int) {
         self.hostname = hostname
+        self.port = port
     }
 
-    /// - Returns: Interceptors to use when invoking a gRPC that does not require Approov protection.
     func makeUnprotectedInterceptors() -> [ClientInterceptor<Your_UnprotectedRequest, Your_UnprotectedReply>] {
         return []
     }
 
-    /// - Returns: Interceptors to use when invoking a gRPC that requires Approov protection.
     func makeProtectedInterceptors() -> [ClientInterceptor<Your_ProtectedRequest, Your_ProtectedReply>] {
-        return [ApproovClientInterceptor<Your_ProtectedRequest, Your_ProtectedReply>(hostname: hostname)]
+        return [ApproovClientInterceptor<Your_ProtectedRequest, Your_ProtectedReply>(hostname: hostname, port: port, usesTLS: true)]
     }
 }
+
+let client = Your_YourClient(channel: channel, interceptors: ClientInterceptorFactory(hostname: hostname, port: port))
 ```
 
-### Error Messages
-The `ApproovService` functions may throw specific errors to provide additional information:
+Pass the bare host name and the port, the same values that you give to `connect(host:port:)`, and `usesTLS: true` because the channel uses TLS. On a channel without TLS, the package makes no Approov change to a call. The interceptor adds the token header to the call metadata and can substitute [secure strings](ADVANCED.md#secure-strings).
 
-* `permanentError`: Feature is not enabled or a configuration feature is unsupported.
-* `rejectionError`: Attestation has been rejected. The `ARC` and `rejectionReasons` may contain specific device information that would help troubleshooting.
-* `networkingError`: Generally can be retried since it is a temporary network issue.
-* `pinningError`: Certificate pinning validation error.
-* `configurationError`: Configuration feature is disabled or wrongly configured (e.g. attempting to initialize with a different configuration from a previous initialization).
-* `initializationFailure`: ApproovService failed to initialize.
+## CUSTOMIZING THE BEHAVIOUR
 
-## CHECKING IT WORKS
-Initially you won't have set which API domains to protect, so the interceptor will not add anything. It will have called Approov though and made contact with the Approov cloud service. You will see logging from Approov saying `UNKNOWN_URL`.
+[ADVANCED.md](ADVANCED.md) explains how the package behaves and how to customize it:
 
-Your Approov onboarding email should contain a link allowing you to access [Live Metrics Graphs](https://approov.io/docs/latest/approov-usage-documentation/#metrics-graphs). After you've run your app with Approov integration you should be able to see the results in the live metrics within a minute or so. At this stage you could even release your app to get details of your app population and the attributes of the devices they are running upon.
+* [What each call carries](ADVANCED.md#what-each-call-carries), and [what happens when a token fetch fails](ADVANCED.md#what-happens-by-default)
+* [Service mutators](ADVANCED.md#service-mutators), which change those decisions, for example `ApproovService.setServiceMutator(.ALWAYS_PROCEED)`
+* [Message signing](ADVANCED.md#message-signing), which you install with one call, for example `ApproovDefaultMessageSigning.combined(decisions: .ALWAYS_PROCEED)`. A backend can check the install signature only when the Approov token carries the install public key. Your account turns this on with `approov policy -setInstallPubKey on`. See [installation message signing](https://docs.approov.io/operations/message-signing/installation/).
+* [Header names](ADVANCED.md#header-names), [secure strings](ADVANCED.md#secure-strings), [token binding](ADVANCED.md#token-binding) and [excluding URLs](ADVANCED.md#excluding-urls)
+* [What gRPC cannot do](ADVANCED.md#what-grpc-cannot-do), and [diagnostics](ADVANCED.md#diagnostics)
 
 ## NEXT STEPS
-To actually protect your APIs and/or secrets there are some further steps. Approov provides two different options for protection:
 
-* [API PROTECTION](https://github.com/approov/quickstart-ios-swift-grpc/blob/master/API-PROTECTION.md): You should use this if you control the backend API(s) being protected and are able to modify them to ensure that a valid Approov token is being passed by the app. An [Approov Token](https://approov.io/docs/latest/approov-usage-documentation/#approov-tokens) is a short-lived cryptographically signed JWT proving the authenticity of the call.
+1. [Register your app's signing certificate](https://docs.approov.io/getting-started/add-app-signing-certificates/), so that your release builds pass attestation.
+2. [Check tokens on your backend](https://docs.approov.io/getting-started/integrate-backend/), and signatures if you installed message signing. This is the step that protects your API.
+3. [Go live](https://docs.approov.io/getting-started/go-live/). Monitor first, then let your backend reject calls without a valid token.
 
-* [SECRETS PROTECTION](https://github.com/approov/quickstart-ios-swift-grpc/blob/master/SECRETS-PROTECTION.md): This allows app secrets, including API keys for 3rd party services, to be protected so that they no longer need to be included in the released app code. These secrets are only made available to valid apps at runtime.
+## UPGRADING FROM 3.5.x
 
-Note that it is possible to use both approaches side-by-side in the same app.
+Read the [changelog](CHANGELOG.md) for the full list of changes. Test your app and backend together.
 
----
-
-## Useful Links
-
-- [Approov SDK](https://github.com/approov/approov-ios-sdk)
-- [gRPC-Swift Documentation](https://github.com/grpc/grpc-swift)
-- [Approov Website](https://www.approov.io)
-- [Quickstart Guide](https://github.com/approov/quickstart-ios-swift-grpc)
-- [Shapes App Example](https://github.com/approov/quickstart-ios-swift-grpc/blob/master/SHAPES-EXAMPLE.md)
-- [Changelog](CHANGELOG.md)
-- [Reference Documentation](REFERENCE.md)
-- [Usage Guide](USAGE.md)
+* `prefetch()` and `proceedOnNetworkFail` are removed. To send calls after a network failure, use `setServiceMutator(.ALWAYS_PROCEED)`.
+* The minimum iOS version is 12.0.

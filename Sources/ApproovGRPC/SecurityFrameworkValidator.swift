@@ -39,6 +39,10 @@ class SecurityFrameworkValidator {
     // Expected hostname, set at initialisation of this instance
     var expectedHostname: String
 
+    // Fixed trust evaluation date, or nil for the current date. Tests set it so that recorded certificates
+    // do not expire.
+    var verifyDate: Date? = nil
+
     init(trustRoots: NIOSSLTrustRoots?, additionalTrustRoots: [NIOSSLAdditionalTrustRoots], hostname: String) {
         self.trustRoots = trustRoots
         self.additionalTrustRoots = additionalTrustRoots
@@ -49,12 +53,16 @@ class SecurityFrameworkValidator {
     // SecurityFrameworkCertificateVerification.swift of the SwiftNIO SSL package
     // (https://github.com/apple/swift-nio-ssl).
     // The code is derived from this release: https://github.com/apple/swift-nio-ssl/archive/refs/tags/2.16.3.zip
-    func validateSecurityFramework(certChain: [NIOSSLCertificate]) throws -> Bool {
+    // Returns the evaluated trust if trust evaluation succeeds, so that the caller can read the certificate
+    // path that the evaluation built, or nil if trust evaluation fails.
+    func validateSecurityFramework(certChain: [NIOSSLCertificate]) throws -> SecTrust? {
         // Create the list of peer certificates
         var peerCertificates: [SecCertificate] = []
         for cert in certChain {
             let data = try Data(cert.toDERBytes())
-            let newCert: SecCertificate = SecCertificateCreateWithData(nil, data as CFData)!
+            guard let newCert = SecCertificateCreateWithData(nil, data as CFData) else {
+                throw NIOSSLError.failedToLoadCertificate
+            }
             peerCertificates.append(newCert)
         }
 
@@ -95,21 +103,14 @@ class SecurityFrameworkValidator {
             }
         }
 
-        // Evaluate the trust
-        if #available(iOS 12, macOS 10.14, tvOS 13, watchOS 6, *) {
-            if SecTrustEvaluateWithError(actualTrust, nil) {
-                return true
-            }
-        } else {
-            var result = SecTrustResultType.invalid
-            if SecTrustEvaluate(actualTrust, &result) != errSecSuccess {
+        if let verifyDate = verifyDate {
+            guard SecTrustSetVerifyDate(actualTrust, verifyDate as CFDate) == errSecSuccess else {
                 throw NIOSSLError.unableToValidateCertificate
             }
-            if result == .proceed || result == .unspecified {
-                return true
-            }
         }
-        return false
+
+        // Evaluate the trust
+        return SecTrustEvaluateWithError(actualTrust, nil) ? actualTrust : nil
     }
 
 }

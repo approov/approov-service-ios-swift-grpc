@@ -21,19 +21,70 @@ import NIOHPACK
 /**
  * ApproovRequest stores information about a gRPC request being processed for Approov.
  *
- * gRPC requests carry no URL, query string or body at the interceptor layer; only the
- * target hostname and the metadata `HPACKHeaders` are available. An optional `path` is
- * carried for future signing use but is nil in the current flow.
+ * gRPC requests carry no URL, query string or body at the interceptor layer. Only the target
+ * hostname and port, the RPC path, the metadata `HPACKHeaders` and whether the channel uses TLS
+ * are available.
  */
 public struct ApproovRequest {
     public var hostname: String
     public var headers: HPACKHeaders
     public var path: String?
+    /// The port of the channel, or nil for the default port of the scheme.
+    public var port: Int?
+    /// True only if the channel of the request uses TLS.
+    public var usesTLS: Bool
 
-    public init(hostname: String, headers: HPACKHeaders, path: String? = nil) {
+    public init(hostname: String, headers: HPACKHeaders, path: String? = nil, port: Int? = nil, usesTLS: Bool) {
         self.hostname = hostname
         self.headers = headers
         self.path = path
+        self.port = port
+        self.usesTLS = usesTLS
+    }
+
+    /// The URL that the package gives the SDK: "https://<authority>" if the channel uses TLS, otherwise
+    /// "http://<authority>".
+    var url: String {
+        return (usesTLS ? "https://" : "http://") + authority
+    }
+
+    /// The host, and the port when it is not the default port of the scheme (443 with TLS, 80 without). A scheme
+    /// or path in the hostname is not used. The port parameter replaces a port in the hostname. A hostname with
+    /// more than one ":" and no brackets is an IPv6 address: it gets brackets and has no port.
+    var authority: String {
+        let (host, hostPort) = hostAndPort
+        guard let port = port ?? hostPort, port != (usesTLS ? 443 : 80) else {
+            return host
+        }
+        return "\(host):\(port)"
+    }
+
+    /// The host without any port. grpc-swift sends the host without a port in ":authority", so this is the
+    /// authority that message signing covers.
+    var host: String {
+        return hostAndPort.host
+    }
+
+    /// The host of the hostname and any port written in it. A scheme or path in the hostname is not used. A
+    /// hostname with more than one ":" and no brackets is an IPv6 address: it gets brackets and has no port.
+    private var hostAndPort: (host: String, port: Int?) {
+        var host = Substring(hostname)
+        if let range = host.range(of: "://") {
+            host = host[range.upperBound...]
+        }
+        if let slash = host.firstIndex(of: "/") {
+            host = host[..<slash]
+        }
+        if !host.hasPrefix("["), host.filter({ $0 == ":" }).count > 1 {
+            host = Substring("[\(host)]")
+        }
+        var hostPort: Int?
+        let hostEnd = host.hasPrefix("[") ? host.firstIndex(of: "]").map { host.index(after: $0) } : host.startIndex
+        if let hostEnd, let colon = host[hostEnd...].lastIndex(of: ":") {
+            hostPort = Int(host[host.index(after: colon)...])
+            host = host[..<colon]
+        }
+        return (String(host), hostPort)
     }
 }
 
@@ -169,18 +220,18 @@ public extension ApproovServiceMutator {
         let status = approovResults.status
         switch status {
         case .rejected:
-            throw ApproovError.rejectionError(message: "precheck: rejected",
+            throw ApproovError.rejectionError(message: "precheck: REJECTED",
                                               ARC: approovResults.arc,
                                               rejectionReasons: approovResults.rejectionReasons)
         case .noNetwork,
              .poorNetwork,
              .mitmDetected:
-            throw ApproovError.networkingError(message: "precheck network error: " + Approov.string(from: status))
+            throw ApproovError.networkingError(message: "precheck network error: " + ApproovService.statusName(status))
         case .success,
              .unknownKey:
             return
         default:
-            throw ApproovError.permanentError(message: "precheck: " + Approov.string(from: status))
+            throw ApproovError.permanentError(message: "precheck: " + ApproovService.statusName(status))
         }
     }
 
@@ -192,9 +243,9 @@ public extension ApproovServiceMutator {
         case .noNetwork,
              .poorNetwork,
              .mitmDetected:
-            throw ApproovError.networkingError(message: "fetchToken network error: " + Approov.string(from: status))
+            throw ApproovError.networkingError(message: "fetchToken network error: " + ApproovService.statusName(status))
         default:
-            throw ApproovError.permanentError(message: "fetchToken: " + Approov.string(from: status))
+            throw ApproovError.permanentError(message: "fetchToken: " + ApproovService.statusName(status))
         }
     }
 
@@ -204,20 +255,20 @@ public extension ApproovServiceMutator {
         let status = approovResults.status
         switch status {
         case .rejected:
-            throw ApproovError.rejectionError(message: "fetchSecureString \(operation) for \(key): rejected",
+            throw ApproovError.rejectionError(message: "fetchSecureString \(operation) for \(key): REJECTED",
                                               ARC: approovResults.arc,
                                               rejectionReasons: approovResults.rejectionReasons)
         case .noNetwork,
              .poorNetwork,
              .mitmDetected:
             throw ApproovError.networkingError(message: "fetchSecureString \(operation) for \(key): " +
-                                               Approov.string(from: status))
+                                               ApproovService.statusName(status))
         case .success,
              .unknownKey:
             return
         default:
             throw ApproovError.permanentError(message: "fetchSecureString \(operation) for \(key): " +
-                                              Approov.string(from: status))
+                                              ApproovService.statusName(status))
         }
     }
 
@@ -225,36 +276,24 @@ public extension ApproovServiceMutator {
         let status = approovResults.status
         switch status {
         case .rejected:
-            throw ApproovError.rejectionError(message: "fetchCustomJWT: rejected",
+            throw ApproovError.rejectionError(message: "fetchCustomJWT: REJECTED",
                                               ARC: approovResults.arc,
                                               rejectionReasons: approovResults.rejectionReasons)
         case .noNetwork,
              .poorNetwork,
              .mitmDetected:
-            throw ApproovError.networkingError(message: "fetchCustomJWT network error: " + Approov.string(from: status))
+            throw ApproovError.networkingError(message: "fetchCustomJWT network error: " + ApproovService.statusName(status))
         case .success:
             return
         default:
-            throw ApproovError.permanentError(message: "fetchCustomJWT: " + Approov.string(from: status))
+            throw ApproovError.permanentError(message: "fetchCustomJWT: " + ApproovService.statusName(status))
         }
     }
 
     func handleInterceptorShouldProcessRequest(_ request: ApproovRequest) throws -> Bool {
         // gRPC has no natural request URL at the interceptor layer, so exclusion regexes are
-        // matched against the request URL string we can reconstruct: the path if present is
-        // appended to "https://<hostname>", otherwise the hostname (normalized with https:// scheme if missing) is used.
-        let hostname = request.hostname
-        let lowerHostname = hostname.lowercased()
-        let baseHostname = lowerHostname.hasPrefix("http://") || lowerHostname.hasPrefix("https://")
-            ? hostname
-            : "https://" + hostname
-
-        let urlString: String
-        if let path = request.path, !path.isEmpty {
-            urlString = baseHostname + path
-        } else {
-            urlString = baseHostname
-        }
+        // matched against the URL that the package gives the SDK, followed by the path if present.
+        let urlString = request.url + (request.path ?? "")
         let urlStringRange = NSRange(urlString.startIndex..<urlString.endIndex, in: urlString)
         for (_, regex) in ApproovService.getExclusionURLRegexs() {
             if regex.firstMatch(in: urlString, options: [], range: urlStringRange) != nil {
@@ -268,44 +307,32 @@ public extension ApproovServiceMutator {
                                            url: String) throws -> Bool {
         let status = approovResults.status
         switch status {
-        case .success:
+        case .success,
+             .noApproovService:
             return true
+        case .unknownURL,
+             .unprotectedURL:
+            return false
         case .noNetwork,
              .poorNetwork,
              .mitmDetected:
-            throw ApproovError.networkingError(message: "Approov token fetch for \(url): " +
-                                               Approov.string(from: status))
-        case .noApproovService,
-             .unknownURL,
-             .unprotectedURL:
-            return false
+            // With the status in the token header, network failures proceed.
+            if ApproovService.getUseApproovStatusIfNoToken() {
+                return true
+            }
+            throw ApproovStandardDecisions.made(.networkingError(message: "Approov token fetch for \(url): " +
+                                                                 ApproovService.statusName(status)))
         default:
-            throw ApproovError.permanentError(message: "Approov token fetch for \(url): " +
-                                              Approov.string(from: status))
+            throw ApproovStandardDecisions.made(.permanentError(message: "Approov token fetch for \(url): " +
+                                                                ApproovService.statusName(status)))
         }
     }
 
     func handleInterceptorHeaderSubstitutionResult(_ approovResults: ApproovTokenFetchResult,
                                                    header: String) throws -> Bool {
-        let status = approovResults.status
-        switch status {
-        case .success:
-            return true
-        case .rejected:
-            throw ApproovError.rejectionError(message: "Header substitution for \(header): rejected",
-                                              ARC: approovResults.arc,
-                                              rejectionReasons: approovResults.rejectionReasons)
-        case .noNetwork,
-             .poorNetwork,
-             .mitmDetected:
-            throw ApproovError.networkingError(message: "Header substitution for \(header): " +
-                                               Approov.string(from: status))
-        case .unknownKey:
-            return false
-        default:
-            throw ApproovError.permanentError(message: "Header substitution for \(header): " +
-                                              Approov.string(from: status))
-        }
+        // A standard mutator never aborts a request because of a secure string: SUCCESS substitutes,
+        // and the layer writes any other status into the placeholder.
+        return approovResults.status == .success
     }
 
     func handleInterceptorProcessedRequest(_ request: ApproovRequest,
@@ -318,17 +345,80 @@ public extension ApproovServiceMutator {
     }
 }
 
-/**
- * The default ApproovServiceMutator implementation. It applies the fail-closed semantics
- * described in the cross-platform spec: fail-closed for all statuses except SUCCESS and
- * NO_APPROOV_SERVICE / UNKNOWN_URL / UNPROTECTED_URL.
- */
+/// The default token decisions. The default mutator.
+public final class ApproovCloseFailureMutator: ApproovServiceMutator, CustomStringConvertible {
+    static let instance = ApproovCloseFailureMutator()
+    private init() {}
+    public var description: String { "ApproovServiceMutator.CLOSE_FAILURE" }
+}
+
+/// Never aborts a request: every failure status proceeds. Install it with setServiceMutator(.ALWAYS_PROCEED).
+public final class ApproovAlwaysProceedMutator: ApproovServiceMutator, CustomStringConvertible {
+    static let instance = ApproovAlwaysProceedMutator()
+    private init() {}
+    public var description: String { "ApproovServiceMutator.ALWAYS_PROCEED" }
+
+    public func handleInterceptorFetchTokenResult(_ approovResults: ApproovTokenFetchResult,
+                                                  url: String) throws -> Bool {
+        switch approovResults.status {
+        case .unknownURL, .unprotectedURL:
+            return false
+        default:
+            return true
+        }
+    }
+}
+
+public extension ApproovServiceMutator where Self == ApproovCloseFailureMutator {
+    static var CLOSE_FAILURE: ApproovCloseFailureMutator { ApproovCloseFailureMutator.instance }
+    /// The out-of-the-box mutator: CLOSE_FAILURE.
+    static var DEFAULT: ApproovServiceMutator { ApproovCloseFailureMutator.instance }
+}
+
+public extension ApproovServiceMutator where Self == ApproovAlwaysProceedMutator {
+    static var ALWAYS_PROCEED: ApproovAlwaysProceedMutator { ApproovAlwaysProceedMutator.instance }
+}
+
+@available(*, deprecated, message: "Use .DEFAULT or .CLOSE_FAILURE, for example ApproovService.setServiceMutator(.CLOSE_FAILURE).")
 public struct ApproovServiceMutatorDefault: ApproovServiceMutator, CustomStringConvertible {
     public static let shared = ApproovServiceMutatorDefault()
+    public var description: String { "ApproovServiceMutator.DEFAULT" }
+    private init() {}
+}
 
-    public var description: String {
-        return "ApproovServiceMutator.DEFAULT"
+// ApproovStandardDecisions records the errors that the standard decisions throw during one hook call, so that
+// they are told apart from an error the app's own code threw, also when a custom mutator inherits or calls
+// them. Hooks run synchronously inside updateRequestWithApproov, so the record is kept per thread.
+final class ApproovStandardDecisions {
+    private static let key = "io.approov.service.grpc.ApproovStandardDecisions"
+    private let lock = NSLock()
+    private var made: [String] = []
+
+    /// Runs a hook call with this record as the current one on this thread.
+    static func withCurrent<T>(_ decisions: ApproovStandardDecisions, _ call: () throws -> T) rethrows -> T {
+        let dictionary = Thread.current.threadDictionary
+        let previous = dictionary[key]
+        dictionary[key] = decisions
+        defer { dictionary[key] = previous }
+        return try call()
     }
 
-    private init() {}
+    /// Records an error as a standard decision of the current hook call, and returns it to be thrown.
+    static func made(_ error: ApproovError) -> ApproovError {
+        (Thread.current.threadDictionary[key] as? ApproovStandardDecisions)?.record(error)
+        return error
+    }
+
+    private func record(_ error: ApproovError) {
+        lock.lock()
+        defer { lock.unlock() }
+        made.append(String(reflecting: error))
+    }
+
+    /// True if the error is one of the standard decisions of this call, with the same case and values.
+    func contains(_ error: ApproovError) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return made.contains(String(reflecting: error))
+    }
 }

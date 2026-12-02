@@ -14,7 +14,7 @@ import Foundation
 let releaseTAG = "dev"
 
 // SDK package version (used for both iOS and watchOS in production)
-let sdkVersion: Version = "3.5.3"
+let sdkVersion: Version = "3.7.0"
 
 // NOTE: The useMiniSDK flag and miniSDKPath are used for local and CI automated testing only.
 // They are not included or used in production releases, which depend exclusively on the real approov-ios-sdk.
@@ -25,12 +25,12 @@ let miniSDKPath = ProcessInfo.processInfo.environment["APPROOV_MINI_SDK_PATH"] ?
 let approovPackageName = useMiniSDK ? "mini-sdk-ios" : "approov-ios-sdk"
 let packagePlatforms: [SupportedPlatform] = useMiniSDK
     ? [
-        .iOS(.v11),
+        .iOS(.v12),
         .watchOS(.v9),
         .macOS(.v13)
     ]
     : [
-        .iOS(.v11),
+        .iOS(.v12),
         .watchOS(.v9)
     ]
 

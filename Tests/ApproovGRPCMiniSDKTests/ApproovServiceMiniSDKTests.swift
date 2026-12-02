@@ -7,7 +7,7 @@ import MiniSDKTestSupport
 /// Integration tests for the ApproovService gRPC service layer.
 /// This is a testing requirement and has no production dependency.
 final class ApproovServiceMiniSDKTests: XCTestCase {
-    private let validInitialConfig = "#cb-ivol#mAxOF0ekJUOC36J5XWmVmVipOcUoEdMjhPSp2FVtyTo="
+    private let validInitialConfig = "#test-account#mAxOF0ekJUOC36J5XWmVmVipOcUoEdMjhPSp2FVtyTo="
     private let targetHost = "grpc.example.com"
     private let targetURLString = "https://grpc.example.com"
 
@@ -15,7 +15,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         try super.setUpWithError()
         MiniSDKAttesterProxyController.reset()
         ApproovService.resetForTesting()
-        try initializeService(comment: "reinit-grpc-tests")
+        try initializeService(comment: nil)
     }
 
     override func tearDown() {
@@ -36,11 +36,13 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         return "\(prefix)-\(UUID().uuidString.lowercased())"
     }
 
-    private func reinitializeService(scenarioJSON: String, comment: String) throws {
+    private func initializeService(scenarioJSON: String) throws {
         MiniSDKAttesterProxyController.reset()
+        // a first initialization, so the SDK reads the pins of this scenario
+        MiniSDKAttesterProxyController.resetSdkForTesting()
         MiniSDKAttesterProxyController.loadScenarioJSON(scenarioJSON)
         ApproovService.resetForTesting()
-        try ApproovService.initialize(config: validInitialConfig, comment: comment)
+        try ApproovService.initialize(config: validInitialConfig, comment: nil)
     }
 
     private func decodeJWTBody(_ jwt: String) -> [String: Any]? {
@@ -85,10 +87,10 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         let domainsJSON = "\"protectedDomains\": [\"\(targetHost)\"]"
         MiniSDKAttesterProxyController.loadScenarioJSON(scenarioJSON(caseName: uniqueCaseName(prefix: "target-host"), body: domainsJSON))
         ApproovService.resetForTesting()
-        try ApproovService.initialize(config: "", comment: "reinit-empty-config")
+        try ApproovService.initialize(config: "", comment: nil)
 
         let headers: HPACKHeaders = [:]
-        let updatedHeaders = try ApproovService.updateRequestHeaders(headers: headers, hostname: targetURLString)
+        let updatedHeaders = try ApproovService.updateRequestHeaders(headers: headers, hostname: targetURLString, usesTLS: true)
 
         XCTAssertNil(updatedHeaders.first(name: "Approov-Token"))
     }
@@ -98,7 +100,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         let domainsJSON = "\"protectedDomains\": [\"\(targetHost)\"]"
         MiniSDKAttesterProxyController.loadScenarioJSON(scenarioJSON(caseName: uniqueCaseName(prefix: "target-host"), body: domainsJSON))
         ApproovService.resetForTesting()
-        try ApproovService.initialize(config: "", comment: "reinit-empty-config")
+        try ApproovService.initialize(config: "", comment: nil)
 
         // Assert the value, not the negation of an inequality: bypass mode must persist the
         // empty config string. Note approovConfigString is String?, so the previous
@@ -106,13 +108,13 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         XCTAssertEqual(ApproovService.approovConfigString, "")
 
         let plainHeaders: HPACKHeaders = [:]
-        let plainUpdated = try ApproovService.updateRequestHeaders(headers: plainHeaders, hostname: targetURLString)
+        let plainUpdated = try ApproovService.updateRequestHeaders(headers: plainHeaders, hostname: targetURLString, usesTLS: true)
         XCTAssertNil(plainUpdated.first(name: "Approov-Token"))
 
         try ApproovService.initialize(config: validInitialConfig, comment: nil)
 
         let protectedHeaders: HPACKHeaders = [:]
-        let protectedUpdated = try ApproovService.updateRequestHeaders(headers: protectedHeaders, hostname: targetURLString)
+        let protectedUpdated = try ApproovService.updateRequestHeaders(headers: protectedHeaders, hostname: targetURLString, usesTLS: true)
         XCTAssertNotNil(protectedUpdated.first(name: "Approov-Token"))
     }
 
@@ -127,7 +129,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
     }
 
     func testUpdateRequestAddsTokenAndSubstitutions() throws {
-        try reinitializeService(
+        try initializeService(
             scenarioJSON: scenarioJSON(
                 caseName: uniqueCaseName(prefix: "substitutions"),
                 body: """
@@ -136,8 +138,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
                   "header-key": "header-secret"
                 }
                 """
-            ),
-            comment: "reinit-substitutions"
+            )
         )
 
         ApproovService.bindHeader = "authorization"
@@ -147,7 +148,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         headers.add(name: "authorization", value: "Bearer oauth-token")
         headers.add(name: "api-key", value: "header-key")
 
-        let updatedHeaders = try ApproovService.updateRequestHeaders(headers: headers, hostname: targetURLString)
+        let updatedHeaders = try ApproovService.updateRequestHeaders(headers: headers, hostname: targetURLString, usesTLS: true)
 
         let token = updatedHeaders.first(name: "Approov-Token")
         XCTAssertNotNil(token)
@@ -158,33 +159,23 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         }
     }
 
-    func testNoApproovServiceFailsSubstitutionClosed() throws {
-        // A protected domain where the SDK cannot produce a token must still apply the substitution
-        // policy, which for NO_APPROOV_SERVICE is fail closed:
-        // the alternative is sending the lookup key as the credential. Before this was fixed, the
-        // token-path early return skipped the substitution loop entirely, so the handler's own
-        // fail-closed branch was unreachable and the placeholder went out with no error and no log.
-        //
-        // Both statuses have to be forced: the token fetch and the secure-string fetch are separate
-        // SDK calls with independent statuses, and it is the secure-string one the substitution
-        // handler judges. A real outage fails both, which is what this reproduces.
-        try reinitializeService(
+    func testNoApproovServiceProceedsWithAnEmptyTokenAndNoSubstitution() throws {
+        // NO_APPROOV_SERVICE for an Approov API domain sends the request with an empty token header.
+        // It is not a protected channel, so no secure string is fetched and the value stays as written.
+        try initializeService(
             scenarioJSON: scenarioJSON(
                 caseName: uniqueCaseName(prefix: "no-approov-service"),
                 body: """
                 "protectedDomains": ["\(targetHost)"],
+                "pins": { "public-key-sha256": { "\(targetHost)": [] } },
                 "fetchApproovToken": [
                   { "urlRegex": ".*", "status": "NO_APPROOV_SERVICE" }
-                ],
-                "fetchSecureString": [
-                  { "key": "header-key", "status": "NO_APPROOV_SERVICE" }
                 ],
                 "initialSecureStrings": {
                   "header-key": "header-secret"
                 }
                 """
-            ),
-            comment: "reinit-no-approov-service"
+            )
         )
 
         ApproovService.addSubstitutionHeader(header: "api-key", prefix: nil)
@@ -192,16 +183,9 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         var headers: HPACKHeaders = [:]
         headers.add(name: "api-key", value: "header-key")
 
-        XCTAssertThrowsError(
-            try ApproovService.updateRequestHeaders(headers: headers, hostname: targetURLString)
-        ) { error in
-            // Assert the error type, not merely that something threw: a bare assertThrowsError
-            // would also pass on an unrelated failure earlier in the pipeline.
-            guard case ApproovError.permanentError = error else {
-                XCTFail("expected permanentError for a NO_APPROOV_SERVICE substitution, got \(error)")
-                return
-            }
-        }
+        let updated = try ApproovService.updateRequestHeaders(headers: headers, hostname: targetURLString, usesTLS: true)
+        XCTAssertEqual(updated.first(name: "Approov-Token"), "", "the token header is present and empty")
+        XCTAssertEqual(updated.first(name: "api-key"), "header-key", "no secure string without a protected channel")
     }
 
     func testFetchTokenReturnsSignedTokenWithExpectedClaims() throws {
@@ -209,7 +193,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         let domainsJSON = "\"protectedDomains\": [\"\(targetHost)\"]"
         MiniSDKAttesterProxyController.loadScenarioJSON(scenarioJSON(caseName: uniqueCaseName(prefix: "target-host"), body: domainsJSON))
         ApproovService.resetForTesting()
-        try ApproovService.initialize(config: validInitialConfig, comment: "reinit-fetch-token")
+        try ApproovService.initialize(config: validInitialConfig, comment: nil)
 
         let token = try ApproovService.fetchToken(url: targetURLString)
         let payload = decodeJWTBody(token)
@@ -220,19 +204,18 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
 
     // MARK: - Message Signing
 
-    /// Reinitializes with the target host marked as protected so token fetches succeed.
-    private func reinitializeServiceWithTargetHost() throws {
-        try reinitializeService(
+    /// Initializes with the target host marked as protected so token fetches succeed.
+    private func initializeServiceWithTargetHost() throws {
+        try initializeService(
             scenarioJSON: scenarioJSON(
                 caseName: uniqueCaseName(prefix: "target-host"),
                 body: "\"protectedDomains\": [\"\(targetHost)\"]"
-            ),
-            comment: "reinit-signing"
+            )
         )
     }
 
     func testInstallMessageSigningAddsSignatureHeaders() throws {
-        try reinitializeServiceWithTargetHost()
+        try initializeServiceWithTargetHost()
 
         let factory = ApproovDefaultMessageSigning.generateDefaultSignatureParametersFactory()
             .setUseInstallMessageSigning()
@@ -240,7 +223,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         ApproovService.setServiceMutator(signer)
 
         let updated = try ApproovService.updateRequestHeaders(
-            headers: [:], hostname: targetURLString, path: "/echo.Echo/Get")
+            headers: [:], hostname: targetURLString, path: "/echo.Echo/Get", usesTLS: true)
 
         XCTAssertNotNil(updated.first(name: "Approov-Token"))
         let signature = try XCTUnwrap(updated.first(name: "Signature"))
@@ -256,7 +239,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
     }
 
     func testAccountMessageSigningAddsSignatureHeaders() throws {
-        try reinitializeServiceWithTargetHost()
+        try initializeServiceWithTargetHost()
 
         let factory = ApproovDefaultMessageSigning.generateDefaultSignatureParametersFactory()
             .setUseAccountMessageSigning()
@@ -264,7 +247,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         ApproovService.setServiceMutator(signer)
 
         let updated = try ApproovService.updateRequestHeaders(
-            headers: [:], hostname: targetURLString, path: "/echo.Echo/Get")
+            headers: [:], hostname: targetURLString, path: "/echo.Echo/Get", usesTLS: true)
 
         XCTAssertNotNil(updated.first(name: "Approov-Token"))
         let signature = try XCTUnwrap(updated.first(name: "Signature"))
@@ -273,7 +256,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
     }
 
     func testSigningSkippedForUnprotectedRequest() throws {
-        try reinitializeServiceWithTargetHost()
+        try initializeServiceWithTargetHost()
 
         let factory = ApproovDefaultMessageSigning.generateDefaultSignatureParametersFactory()
         let signer = ApproovDefaultMessageSigning().setDefaultFactory(factory)
@@ -284,7 +267,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         // installed, or if updateRequestHeaders returns its input untouched - the test would prove
         // nothing about "skipped *because* unprotected".
         let protected = try ApproovService.updateRequestHeaders(
-            headers: [:], hostname: targetURLString, path: "/echo.Echo/Get")
+            headers: [:], hostname: targetURLString, path: "/echo.Echo/Get", usesTLS: true)
         XCTAssertNotNil(protected.first(name: "Approov-Token"),
                         "a protected host must still receive a token")
         let protectedSignature = protected.first(name: "Signature")
@@ -298,7 +281,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         // A host that is not in the protected domains yields no Approov token, so there is nothing to
         // sign and no Signature header must be added.
         let updated = try ApproovService.updateRequestHeaders(
-            headers: [:], hostname: "https://unprotected.example.com", path: "/echo.Echo/Get")
+            headers: [:], hostname: "https://unprotected.example.com", path: "/echo.Echo/Get", usesTLS: true)
 
         XCTAssertNil(updated.first(name: "Approov-Token"))
         XCTAssertNil(updated.first(name: "Signature"))
@@ -311,9 +294,9 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
         // getTargetUri() returned "https://https://grpc.example.com/echo.Echo/Get" for the shape
         // these very tests pass, producing a signature base no backend could reconstruct.
         let bare = ApproovGRPCComponentProvider(
-            request: ApproovRequest(hostname: targetHost, headers: [:], path: "/echo.Echo/Get"))
+            request: ApproovRequest(hostname: targetHost, headers: [:], path: "/echo.Echo/Get", usesTLS: true))
         let prefixed = ApproovGRPCComponentProvider(
-            request: ApproovRequest(hostname: targetURLString, headers: [:], path: "/echo.Echo/Get"))
+            request: ApproovRequest(hostname: targetURLString, headers: [:], path: "/echo.Echo/Get", usesTLS: true))
 
         XCTAssertEqual(bare.getTargetUri(), "https://grpc.example.com/echo.Echo/Get")
         XCTAssertEqual(prefixed.getTargetUri(), bare.getTargetUri(),
@@ -323,7 +306,7 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
     }
 
     func testUnsupportedSigningAlgorithmFailsClosed() throws {
-        try reinitializeServiceWithTargetHost()
+        try initializeServiceWithTargetHost()
 
         final class UnsupportedAlgFactory: SignatureParametersFactory {
             override func buildSignatureParameters(provider: ApproovGRPCComponentProvider,
@@ -340,6 +323,6 @@ final class ApproovServiceMiniSDKTests: XCTestCase {
 
         // An unsupported algorithm is one of the two fail-closed cases: the request must be aborted.
         XCTAssertThrowsError(try ApproovService.updateRequestHeaders(
-            headers: [:], hostname: targetURLString, path: "/echo.Echo/Get"))
+            headers: [:], hostname: targetURLString, path: "/echo.Echo/Get", usesTLS: true))
     }
 }
