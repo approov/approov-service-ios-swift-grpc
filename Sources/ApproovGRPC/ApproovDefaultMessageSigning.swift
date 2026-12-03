@@ -741,7 +741,8 @@ public class ApproovGRPCComponentProvider: ComponentProvider {
     }
 
     public func getQuery() -> String {
-        return ""
+        // a gRPC request has no query, and RFC 9421 section 2.2.7 gives "?" for a request with no query
+        return "?"
     }
 
     public func getQueryParam(name: String) -> String? {
