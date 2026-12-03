@@ -219,6 +219,24 @@ final class Signing370Tests: XCTestCase {
         XCTAssertEqual(provider("api.example.com", path: nil).getTargetUri(), "https://api.example.com")
     }
 
+    func testQueryIsAQuestionMarkForARequestWithNoQuery() {
+        // RFC 9421 section 2.2.7: the value is "?" when the request has no query
+        XCTAssertEqual(provider("api.example.com").getQuery(), "?")
+        XCTAssertEqual(provider("api.example.com", path: nil).getQuery(), "?")
+        XCTAssertEqual(provider("api.example.com").getRequestTarget(), "/echo.Echo/Get")
+        XCTAssertNil(provider("api.example.com").getQueryParam(name: "a"))
+    }
+
+    func testSignatureBaseHasTheQueryLine() throws {
+        let params = SignatureParameters()
+            .addComponentIdentifier(ApproovGRPCComponentProvider.DC_METHOD)
+            .addComponentIdentifier(ApproovGRPCComponentProvider.DC_QUERY)
+        let base = try SignatureBaseBuilder(sigParams: params, ctx: provider("api.example.com")).createSignatureBase()
+        let lines = base.split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines.first, "\"@method\": POST")
+        XCTAssertEqual(lines.dropFirst().first, "\"@query\": ?")
+    }
+
     func testPortParameterIsNotInTheSignedAuthority() {
         func provider(_ hostname: String, port: Int?) -> ApproovGRPCComponentProvider {
             return ApproovGRPCComponentProvider(request: ApproovRequest(hostname: hostname, headers: [:], path: path, port: port, usesTLS: true))
